@@ -26,6 +26,8 @@ Use the [working example](../SOP_SHOWCASE.md) to exercise normal and gated runs.
 
 ## Installation and upgrades
 
+Use the [upstream merge skill](../../.agents/skills/multica-merge-latest-upstream/SKILL.md) to select a stable release and check whether upstream can resume existing SoPs.
+
 The shell and PowerShell installers, CLI updater and daemon update UI use [RSI releases](https://github.com/Winfred666/multica-RSI/releases). A push to the main branch does not publish binaries. Build from source to test unreleased changes.
 
 The database migrations accept an existing system-skill column and leave saved agent limits intact. Review the [workspace package format](workspace-packages.md) before moving prompts or controllers between workspaces.
