@@ -2,7 +2,7 @@
 
 A symbolic SoP is a skill with a Python controller. Its states describe where to pause and its options describe the allowed next steps. The issue stores the current state. The assigned agent's daemon runs submitted choices without starting a model.
 
-Use an RSI server, web client and daemon built from the same revision. The daemon needs Python 3. Choose a test issue assigned to an online agent with access to the skill.
+Use an RSI server, web client, daemon and CLI built from the same revision. The previous RSI CLI cannot load task credentials from a pooled session. The daemon needs Python 3. Choose a test issue assigned to an online agent with access to the skill.
 
 ## Try a normal run
 
@@ -65,5 +65,7 @@ multica sop run review submit --subject "the proposed release"
 Open the issue thread. Select **Approve**, enter a reason and submit, or select **Decline**. The form locks when the decision is accepted. Reload to see the recorded answer. A queued command is still pending until the controller has updated the question.
 
 For review in another issue, have `reviewer` return the destination issue UUID and thread comment UUID. The destination shows the source question. The answer runs on the source issue and updates both threads. To recall the current state without repeating an action, use `multica sop run review --help` inside the task.
+
+If the next state asks for a second decision, the first answer stays locked and a new question appears in the same thread. If a run saved that new state but failed to post the question, check the saved state with `--help` first. For a procedure named `review`, reply in the original thread with `!sop-remote review {"args":[]}`. This asks the assigned daemon to publish the pending question without repeating the previous action.
 
 See `multica sop docs` for the workflow API and the [startup kit](../harness/README.md) for workspace installation.

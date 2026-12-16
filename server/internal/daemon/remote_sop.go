@@ -41,7 +41,10 @@ func (d *Daemon) reportRemoteSOPError(ctx context.Context, task Task, output str
 		return
 	}
 	client := cli.NewAPIClient(d.cfg.ServerBaseURL, task.WorkspaceID, token)
-	if postErr := client.PostJSON(ctx, "/api/issues/"+url.PathEscape(task.IssueID)+"/comments", map[string]any{"content": "/note SoP command failed:\n" + output + "\n" + err.Error()}, nil); postErr != nil {
+	if postErr := client.PostJSON(ctx, "/api/issues/"+url.PathEscape(task.IssueID)+"/comments", map[string]string{
+		"parent_id": task.TriggerCommentID,
+		"content":   "/note SoP command failed:\n" + output + "\n" + err.Error(),
+	}, nil); postErr != nil {
 		d.logger.Error("remote SOP exception comment failed", "task_id", task.ID, "error", postErr)
 	}
 }
@@ -112,7 +115,7 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 	process.Dir = state.WorkDir
 	process.Env = append(os.Environ(), "MULTICA_AGENT_ID="+task.AgentID, "MULTICA_TASK_ID="+task.ID,
 		"MULTICA_ISSUE_ID="+task.IssueID, "MULTICA_WORKSPACE_ID="+task.WorkspaceID,
-		"MULTICA_COMMENT_ID="+task.TriggerThreadID, "MULTICA_CLI_PATH="+binary,
+		"MULTICA_COMMENT_ID="+task.TriggerCommentID, "MULTICA_CLI_PATH="+binary,
 		cli.TaskConfigRootEnv+"="+configDir, "MULTICA_SOP_SKILL_ROOTS="+skillsDir,
 		"PATH="+filepath.Dir(binary)+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"MULTICA_TOKEN="+token, "MULTICA_SERVER_URL="+d.cfg.ServerBaseURL)

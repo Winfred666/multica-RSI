@@ -28,6 +28,7 @@ import os, sys
 assert sys.argv[1:] == ['sop', 'run', 'inspect', '--help', 'two words', '', '$(literal)']
 assert os.environ['MULTICA_AGENT_ID'] == 'assignee'
 assert os.environ['MULTICA_ISSUE_ID'] == 'issue'
+assert os.environ['MULTICA_COMMENT_ID'] == 'answer'
 assert os.environ['MULTICA_WORKSPACE_ID'] == 'workspace'
 assert os.environ['MULTICA_TOKEN'] == 'mat_scoped'
 assert os.environ['MULTICA_TASK_ID'] == 'task'
@@ -38,7 +39,7 @@ sys.exit(7 if os.environ['FIXTURE_TERMINAL'] == 'fail' else 0)
 `))
 			cwd := t.TempDir()
 			task := Task{ID: "task", AgentID: "assignee", RuntimeID: "runtime", IssueID: "issue", WorkspaceID: "workspace", PriorWorkDir: t.TempDir(), AuthToken: "mat_scoped", Agent: &AgentData{ID: "assignee", Skills: []SkillData{{Name: "inspect", Content: "# Inspect", Files: []SkillFileData{{Path: "controller.py", Content: "fixture"}}}}},
-				Kind: "remote_sop", TriggerCommentID: "answer", TriggerCommentContent: `!sop-remote inspect {"args":["--help","two words","","$(literal)"]}`}
+				Kind: "remote_sop", TriggerCommentID: "answer", TriggerThreadID: "thread-root", TriggerCommentContent: `!sop-remote inspect {"args":["--help","two words","","$(literal)"]}`}
 			var calls []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls = append(calls, r.URL.Path)
@@ -52,7 +53,7 @@ sys.exit(7 if os.environ['FIXTURE_TERMINAL'] == 'fail' else 0)
 				case "/api/issues/issue/comments":
 					var body map[string]string
 					_ = json.NewDecoder(r.Body).Decode(&body)
-					if terminal != "fail" || !strings.HasPrefix(body["content"], "/note SoP command failed:") || r.Header.Get("Authorization") != "Bearer mat_scoped" {
+					if terminal != "fail" || body["parent_id"] != task.TriggerCommentID || !strings.HasPrefix(body["content"], "/note SoP command failed:") || r.Header.Get("Authorization") != "Bearer mat_scoped" {
 						t.Errorf("exception comment=%v", body)
 					}
 				case "/api/daemon/tasks/task/messages":
