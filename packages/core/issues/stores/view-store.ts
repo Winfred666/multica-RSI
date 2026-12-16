@@ -37,7 +37,8 @@ export {
   type NegatableFilterDimension,
 };
 
-export type ViewMode = "board" | "list" | "table" | "gantt" | "swimlane";
+const VIEW_MODES = ["board", "list", "table", "gantt", "swimlane"] as const;
+export type ViewMode = (typeof VIEW_MODES)[number];
 export type GanttZoom = "day" | "week" | "month";
 /**
  * Board grouping. Besides the three built-ins, a select-type custom property
@@ -964,6 +965,7 @@ export function mergeViewStatePersisted<T extends IssueViewState>(
       p.listGrouping === "none" || p.listGrouping === "status"
         ? p.listGrouping
         : current.listGrouping,
+    viewMode: p.viewMode && VIEW_MODES.includes(p.viewMode) ? p.viewMode : current.viewMode,
     hiddenStatuses: statusesFromStorage(p.hiddenStatuses ?? legacy?.hiddenStatusCategories, current.hiddenStatuses, p.hiddenStatuses === undefined),
     assigneeTypeFilter:
       p.assigneeTypeFilter === "members" ||
