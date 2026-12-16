@@ -15,7 +15,7 @@ import sys
 from types import SimpleNamespace
 from urllib.parse import urlencode
 
-from common import cli, comment, upload_issue_file, request, write_artifact
+from common import MULTICA, cli, comment, upload_issue_file, request, write_artifact
 import sop
 import monitor
 
@@ -145,7 +145,7 @@ def load_controller():
 
 def multica(*args, resource='issue'):
     command = ["multica", resource, *args, "--output", "json"]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    result = subprocess.run([MULTICA, *command[1:]], capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise SOPError("cli_error", f"{shlex.join(command)}: {result.stderr.strip() or result.stdout.strip()}")
     return json.loads(result.stdout) if result.stdout.strip() else None
@@ -757,6 +757,8 @@ def render_addressed_state(context, rendered, *, refresh=False):
 
 
 def main(argv=None):
+    if os.path.isabs(MULTICA):
+        os.environ['PATH'] = os.path.dirname(MULTICA) + os.pathsep + os.environ.get('PATH', '')
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv == ['--validate']:
         try:

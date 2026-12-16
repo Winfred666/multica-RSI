@@ -7,6 +7,7 @@ import tempfile
 from urllib.request import Request, urlopen
 import uuid
 
+MULTICA = os.environ.get('MULTICA_CLI_PATH') or 'multica'
 CONFIG_KEY = 'featssship.config'
 DELEGATION_KEY = 'featssship.delegation'
 
@@ -19,7 +20,7 @@ def run(*words, cwd=None, input=None):
 
 
 def cli(*words, input=None):
-    return json.loads(run('multica', *words, '--output', 'json', input=input))
+    return json.loads(run(MULTICA, *words, '--output', 'json', input=input))
 
 
 def config_ref(issue, key=CONFIG_KEY):
@@ -67,7 +68,7 @@ def attachment(reference):
 
 def download_config(reference, directory):
     row = attachment(reference)
-    downloaded = json.loads(run('multica', 'attachment', 'download', row['id'], '--output-dir', str(directory)))
+    downloaded = json.loads(run(MULTICA, 'attachment', 'download', row['id'], '--output-dir', str(directory)))
     return Path(downloaded['path'])
 
 

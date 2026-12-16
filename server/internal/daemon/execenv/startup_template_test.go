@@ -65,3 +65,23 @@ func TestInjectRuntimeConfigRejectsInvalidTemplateBeforeWriting(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultStartupPromptPinsDaemonCLI(t *testing.T) {
+	original := runtimeGOOS
+	t.Cleanup(func() { runtimeGOOS = original })
+	for _, tc := range []struct{ goos, command string }{
+		{"linux", `"$MULTICA_CLI_PATH"`},
+		{"windows", `& "$env:MULTICA_CLI_PATH"`},
+	} {
+		runtimeGOOS = tc.goos
+		for _, ctx := range []TaskContextForEnv{{IssueID: "issue"}, {QuickCreatePrompt: "create"}} {
+			brief, err := renderStartupPrompt("codex", ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(brief, "invoke `"+tc.command+"`") || (ctx.QuickCreatePrompt != "" && !strings.Contains(brief, tc.command+" issue create --output json")) {
+				t.Errorf("%s prompt missing pinned CLI %q: %s", tc.goos, tc.command, brief)
+			}
+		}
+	}
+}

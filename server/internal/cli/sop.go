@@ -144,7 +144,11 @@ func RunSOP(ctx context.Context, sop SOP, stateDir, workdir string, args, env []
 	argv := []string{filepath.Join(runtimeDir, "wrapper.py"), "--sop-dir", sop.Path, "--state-dir", stateDir, "--name", sop.Name, "--"}
 	process := exec.CommandContext(ctx, "python3", append(argv, args...)...)
 	process.Dir = workdir
-	process.Env = env
+	binary, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("resolve SoP CLI: %w", err)
+	}
+	process.Env = append(env, "MULTICA_CLI_PATH="+binary)
 	process.Stdin, process.Stdout, process.Stderr = stdin, stdout, stderr
 	if err := process.Run(); err != nil {
 		return fmt.Errorf("run SOP %s: %w", sop.Name, err)
