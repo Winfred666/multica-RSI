@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/multica-ai/multica/server/internal/runtimeapps"
 )
 
 // TestCommentHintsCarryNoModality pins MUL-6984: the per-turn comment hints
@@ -96,6 +98,245 @@ func TestResumedCommentsHintSkipsDefaultThreadRead(t *testing.T) {
 	}
 	if strings.Contains(hint, "in place of `--thread ... --tail 30`") {
 		t.Errorf("resumed/no-delta hint must not render the reconstruction (cold) hint, got:\n%s", hint)
+	}
+}
+
+// Connected Apps moved to the per-turn prompt (MUL-5377): the app set is
+// resolved per run from the runtime MCP overlay.
+func TestConnectedAppsBlockLivesOutsideBrief(t *testing.T) {
+	t.Parallel()
+	apps := []runtimeapps.ConnectedApp{{
+		Provider:    "composio",
+		ServerName:  "composio",
+		ToolkitSlug: "notion",
+		ToolkitName: "Notion",
+	}}
+
+	block := BuildConnectedAppsBlock(apps)
+	for _, want := range []string{
+		"## Connected Apps",
+		"- Notion (`notion`) via MCP server `composio`",
+		"Use the listed MCP server when the task asks to read or act in one of these apps.",
+	} {
+		if !strings.Contains(block, want) {
+			t.Fatalf("connected-apps block missing %q\n---\n%s", want, block)
+		}
+	}
+	if BuildConnectedAppsBlock(nil) != "" {
+		t.Error("empty app list must render nothing")
+	}
+
+	out, err := renderStartupPrompt("claude", TaskContextForEnv{
+		IssueID:          "11111111-2222-3333-4444-555555555555",
+		WorkspaceContext: "Prefer source-of-truth systems.",
+		ConnectedApps:    apps,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "## Connected Apps") {
+		t.Errorf("brief must not carry Connected Apps — it is per-run state (MUL-5377)\n---\n%s", out)
+	}
+}
+
+func TestConnectedAppsBlockRemoteAppUsesItsOwnServer(t *testing.T) {
+	t.Parallel()
+	block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{{
+		Provider: "multica_remote", ServerName: "mobbin", ToolkitSlug: "mobbin", ToolkitName: "Mobbin",
+		AccountScope: "personal", Level: "read", AccountStatus: "not_connected",
+	}})
+	for _, want := range []string{
+		"- Mobbin (`mobbin`) via MCP server `mobbin` — account of the person who triggered this run, read only, not connected",
+		"Call the tools of an app on its own MCP server directly.",
+		"call `apps_request_connection` on `multica_apps`",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("missing %q in\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "apps_run_tool") {
+		t.Errorf("a remote app alone must not point at apps_run_tool:\n%s", block)
+	}
+}
+
+func TestConnectedAppsBlockCLIAppUsesShellSidecar(t *testing.T) {
+	t.Parallel()
+	block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountScope: "personal", Level: "write", AccountStatus: "connected",
+		CLIBrand: "feishu", CLIAppID: "cli_abc",
+	}})
+	for _, want := range []string{
+		"- Feishu / Lark (`feishu`) via CLI `lark-cli` — account of the person who triggered this run, can write",
+		larkCLICommand() + " skills list",
+		"Do not run `lark-cli config`, `lark-cli auth`, or `lark-cli event +subscribe`.",
+		"apps_request_connection",
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("missing %q in\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "${LARK_CLI_PATH:-lark-cli}") {
+		t.Errorf("must not fall back to unverified PATH lark-cli:\n%s", block)
+	}
+	if strings.Contains(block, "was not detected and could not be downloaded") {
+		t.Errorf("unexpected missing-binary note when binary is present:\n%s", block)
+	}
+	if !strings.Contains(block, "LARK_CLI_PATH") {
+		t.Errorf("expected LARK_CLI_PATH guidance in\n%s", block)
+	}
+
+	missingBlock := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountScope: "personal", Level: "write", AccountStatus: "connected",
+		CLIBrand: "feishu", CLIAppID: "cli_abc", CLIBinaryMissing: true,
+	}})
+	if !strings.Contains(missingBlock, "multica daemon ensure-lark-cli") || !strings.Contains(missingBlock, "MULTICA_LARK_CLI_PATH") {
+		t.Errorf("missing binary guidance absent:\n%s", missingBlock)
+	}
+	if !strings.Contains(missingBlock, "Do NOT invoke an unverified `lark-cli` from `PATH`") {
+		t.Errorf("missing binary guidance must forbid unverified PATH fallback:\n%s", missingBlock)
+	}
+	if strings.Contains(missingBlock, "LARK_CLI_PATH\" skills") {
+		t.Errorf("missing binary block must not instruct invoking $LARK_CLI_PATH:\n%s", missingBlock)
+	}
+}
+
+// Each app line names its own channel, so the MCP instruction must not read
+// as a blanket rule when a CLI app is listed next to MCP apps (MUL-11232).
+func TestConnectedAppsBlockScopesChannelInstructionPerApp(t *testing.T) {
+	t.Parallel()
+	gmail := runtimeapps.ConnectedApp{Provider: "multica", ServerName: "multica_apps", ToolkitSlug: "gmail"}
+	notion := runtimeapps.ConnectedApp{Provider: "composio", ServerName: "composio", ToolkitSlug: "notion"}
+	feishu := runtimeapps.ConnectedApp{Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu"}
+	const (
+		blanket = "Use the listed MCP server when the task asks to read or act in one of these apps."
+		scoped  = "For an app listed via MCP server, use that server when the task asks to read or act in it. For an app listed via CLI, follow the CLI instructions below."
+	)
+	cliHint := larkCLICommand() + " skills list"
+	cases := []struct {
+		name     string
+		apps     []runtimeapps.ConnectedApp
+		want     []string
+		mustSkip []string
+	}{
+		{"cli only", []runtimeapps.ConnectedApp{feishu}, []string{cliHint}, []string{blanket, scoped}},
+		{"mcp only", []runtimeapps.ConnectedApp{gmail}, []string{blanket}, []string{scoped, cliHint}},
+		{"gateway and cli", []runtimeapps.ConnectedApp{gmail, feishu}, []string{scoped, cliHint, "apps_run_tool"}, []string{blanket}},
+		{"plain mcp and cli", []runtimeapps.ConnectedApp{notion, feishu}, []string{scoped, cliHint}, []string{blanket}},
+	}
+	for _, tc := range cases {
+		block := BuildConnectedAppsBlock(tc.apps)
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.name, want, block)
+			}
+		}
+		for _, skip := range tc.mustSkip {
+			if strings.Contains(block, skip) {
+				t.Errorf("%s: unexpected %q in\n%s", tc.name, skip, block)
+			}
+		}
+	}
+}
+
+// Only a ready CLI app gets an invocation; not connected, proxy unavailable
+// and binary missing each say why the CLI is unusable, never fall back to
+// PATH, and keep the config/auth/subscribe ban (MUL-11230).
+func TestConnectedAppsBlockCLIAppStates(t *testing.T) {
+	t.Parallel()
+	invoke := larkCLICommand() + " skills list"
+	base := runtimeapps.ConnectedApp{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu", ToolkitName: "Feishu / Lark",
+		AccountScope: "personal", Level: "write", AccountStatus: "connected", CLIBrand: "feishu", CLIAppID: "cli_abc",
+	}
+	notConnected := base
+	notConnected.AccountStatus, notConnected.CLIAppID = "not_connected", ""
+	proxyDown := base
+	proxyDown.CLIProxyUnavailable = true
+	missing := base
+	missing.CLIBinaryMissing = true
+	cases := []struct {
+		name string
+		app  runtimeapps.ConnectedApp
+		want string
+	}{
+		{"ready", base, invoke},
+		{"not connected", notConnected, "Call `apps_request_connection` on `multica_apps` and end your turn."},
+		{"proxy unavailable", proxyDown, "Multica could not start its authentication proxy"},
+		{"binary missing", missing, "multica daemon ensure-lark-cli"},
+	}
+	for _, tc := range cases {
+		block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{tc.app})
+		for _, want := range []string{tc.want, "Do not run `lark-cli config`, `lark-cli auth`, or `lark-cli event +subscribe`."} {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.name, want, block)
+			}
+		}
+		if tc.name != "ready" && strings.Contains(block, "LARK_CLI_PATH\" skills") {
+			t.Errorf("%s: must not print an invocation when the CLI is not ready:\n%s", tc.name, block)
+		}
+		if strings.Contains(block, "pre-configures proxy authentication") != (tc.name == "ready") {
+			t.Errorf("%s: proxy-ready claim must appear only when ready:\n%s", tc.name, block)
+		}
+	}
+}
+
+// Not parallel: mutates the package-level runtimeGOOS. Pins each host's full
+// invocation so a POSIX-only command cannot pass on Windows or vice versa.
+func TestConnectedAppsBlockCLIAppInvocationPerShell(t *testing.T) {
+	saved := runtimeGOOS
+	t.Cleanup(func() { runtimeGOOS = saved })
+	ready := runtimeapps.ConnectedApp{
+		Provider: "multica_cli", ServerName: "lark-cli", ToolkitSlug: "feishu",
+		AccountStatus: "connected", CLIAppID: "cli_abc",
+	}
+	cases := []struct {
+		goos     string
+		want     []string
+		mustSkip []string
+	}{
+		{"windows", []string{
+			"`& \"$env:LARK_CLI_PATH\" skills list`",
+			"`& \"$env:LARK_CLI_PATH\" skills read <skill>`",
+			"in Git Bash, use `\"$LARK_CLI_PATH\"` with the same arguments",
+		}, []string{"`\"$LARK_CLI_PATH\" skills list`"}},
+		{"linux", []string{
+			"`\"$LARK_CLI_PATH\" skills list`",
+			"`\"$LARK_CLI_PATH\" skills read <skill>`",
+		}, []string{"$env:LARK_CLI_PATH", "Git Bash"}},
+	}
+	for _, tc := range cases {
+		runtimeGOOS = tc.goos
+		block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{ready})
+		for _, want := range tc.want {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s: missing %q in\n%s", tc.goos, want, block)
+			}
+		}
+		for _, skip := range tc.mustSkip {
+			if strings.Contains(block, skip) {
+				t.Errorf("%s: unexpected %q in\n%s", tc.goos, skip, block)
+			}
+		}
+	}
+}
+
+func TestConnectedAppsBlockRunsDirectly(t *testing.T) {
+	t.Parallel()
+	for _, level := range []string{"write", "confirm_writes"} {
+		block := BuildConnectedAppsBlock([]runtimeapps.ConnectedApp{{
+			Provider: "multica", ServerName: "multica_apps", ToolkitSlug: "gmail",
+			AccountScope: "personal", Level: level, AccountStatus: "not_connected",
+		}})
+		for _, want := range []string{"can write", "Allowed calls run immediately", "apps_request_connection", "not connected"} {
+			if !strings.Contains(block, want) {
+				t.Errorf("level %s: missing %q in %s", level, want, block)
+			}
+		}
+		if strings.Contains(block, "confirmation") || strings.Contains(block, "submitted") {
+			t.Errorf("level %s: retired approval instructions in %s", level, block)
+		}
 	}
 }
 
