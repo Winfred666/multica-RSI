@@ -2412,10 +2412,10 @@ func (q *Queries) CreateAgentBuilder(ctx context.Context, arg CreateAgentBuilder
 
 const createAgentTask = `-- name: CreateAgentTask :one
 WITH enqueue_agent AS MATERIALIZED (
-    SELECT a.id, COALESCE(a.runtime_id, $28::uuid) AS runtime_id
+    SELECT a.id, COALESCE(a.runtime_id, $29::uuid) AS runtime_id
     FROM agent a
     WHERE a.id = $1
-      AND lock_task_owner_rows(a.id, $2, COALESCE(a.runtime_id, $28::uuid))
+      AND lock_task_owner_rows(a.id, $2, COALESCE(a.runtime_id, $29::uuid))
     FOR KEY SHARE OF a
 )
 INSERT INTO agent_task_queue (
@@ -2448,8 +2448,7 @@ SELECT
         WHEN $15::bigint IS NOT NULL
         THEN jsonb_build_object('workflow_handoff_revision', $15::bigint)
         ELSE '{}'::jsonb
-    END, '{}'::jsonb),
-    $16,
+    END || CASE WHEN $16::text IS NOT NULL THEN jsonb_build_object('type', $16::text) ELSE '{}'::jsonb END, '{}'::jsonb),
     $17,
     $18,
     $19,
@@ -2459,10 +2458,11 @@ SELECT
     $23,
     $24,
     $25,
+    $26,
     -- The issue's status as this task is queued: the workflow step it works on (MUL-7420).
-    COALESCE($26::text, (SELECT i.status FROM issue i WHERE i.id = $2)),
+    COALESCE($27::text, (SELECT i.status FROM issue i WHERE i.id = $2)),
     $3,
-    COALESCE($27::uuid, gen_random_uuid())
+    COALESCE($28::uuid, gen_random_uuid())
 FROM enqueue_agent
 RETURNING id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at
 `
@@ -2483,6 +2483,7 @@ type CreateAgentTaskParams struct {
 	HeadSha                 pgtype.Text        `json:"head_sha"`
 	FreshRerun              pgtype.Bool        `json:"fresh_rerun"`
 	WorkflowHandoffRevision pgtype.Int8        `json:"workflow_handoff_revision"`
+	TaskType                pgtype.Text        `json:"task_type"`
 	OriginatorUserID        pgtype.UUID        `json:"originator_user_id"`
 	AccountableUserID       pgtype.UUID        `json:"accountable_user_id"`
 	RuntimeMcpOverlay       []byte             `json:"runtime_mcp_overlay"`
@@ -2539,6 +2540,7 @@ func (q *Queries) CreateAgentTask(ctx context.Context, arg CreateAgentTaskParams
 		arg.HeadSha,
 		arg.FreshRerun,
 		arg.WorkflowHandoffRevision,
+		arg.TaskType,
 		arg.OriginatorUserID,
 		arg.AccountableUserID,
 		arg.RuntimeMcpOverlay,
@@ -4950,6 +4952,7 @@ func (q *Queries) GetLatestChatTaskRolloutMissing(ctx context.Context, arg GetLa
 const getLatestTaskRoleForIssueAndAgent = `-- name: GetLatestTaskRoleForIssueAndAgent :one
 SELECT is_leader_task, squad_id FROM agent_task_queue
 WHERE issue_id = $1 AND agent_id = $2
+  AND COALESCE(context->>'type', '') <> 'remote_sop'
 ORDER BY created_at DESC
 LIMIT 1
 `
@@ -5196,7 +5199,7 @@ func (q *Queries) HasActiveTaskForIssueAndAgentInThread(ctx context.Context, arg
 
 const hasPendingTaskForIssueAndAgent = `-- name: HasPendingTaskForIssueAndAgent :one
 SELECT count(*) > 0 AS has_pending FROM agent_task_queue
-WHERE context->>'wakeup_id' IS NULL AND issue_id = $1 AND agent_id = $2
+WHERE context->>'wakeup_id' IS NULL AND COALESCE(context->>'type','') <> 'remote_sop' AND issue_id = $1 AND agent_id = $2
   AND (
     status IN ('queued', 'dispatched')
     OR (status = 'deferred' AND context->>'channel_issue_media_pending' = 'true')
@@ -5233,7 +5236,7 @@ func (q *Queries) HasPendingTaskForIssueAndAgent(ctx context.Context, arg HasPen
 
 const hasPendingTaskForIssueAndAgentExcludingTriggerCommentInThread = `-- name: HasPendingTaskForIssueAndAgentExcludingTriggerCommentInThread :one
 SELECT count(*) > 0 AS has_pending FROM agent_task_queue
-WHERE context->>'wakeup_id' IS NULL AND issue_id = $1
+WHERE context->>'wakeup_id' IS NULL AND COALESCE(context->>'type','') <> 'remote_sop' AND issue_id = $1
   AND agent_id = $2
   AND (
     status IN ('queued', 'dispatched')
@@ -5271,7 +5274,7 @@ func (q *Queries) HasPendingTaskForIssueAndAgentExcludingTriggerCommentInThread(
 
 const hasPendingTaskForIssueAndAgentInThread = `-- name: HasPendingTaskForIssueAndAgentInThread :one
 SELECT count(*) > 0 AS has_pending FROM agent_task_queue
-WHERE context->>'wakeup_id' IS NULL AND issue_id = $1 AND agent_id = $2
+WHERE context->>'wakeup_id' IS NULL AND COALESCE(context->>'type','') <> 'remote_sop' AND issue_id = $1 AND agent_id = $2
   AND (
     status IN ('queued', 'dispatched')
     OR (status = 'deferred' AND context->>'channel_issue_media_pending' = 'true')
@@ -5378,7 +5381,7 @@ func (q *Queries) HasTaskForIssue(ctx context.Context, issueID pgtype.UUID) (boo
 
 const hasUnstartedTaskForIssueAndAgent = `-- name: HasUnstartedTaskForIssueAndAgent :one
 SELECT count(*) > 0 AS has_unstarted FROM agent_task_queue
-WHERE context->>'wakeup_id' IS NULL AND issue_id = $1 AND agent_id = $2
+WHERE context->>'wakeup_id' IS NULL AND COALESCE(context->>'type','') <> 'remote_sop' AND issue_id = $1 AND agent_id = $2
   AND (
     status IN ('queued', 'dispatched', 'waiting_local_directory')
     OR (status = 'deferred' AND context->>'channel_issue_media_pending' = 'true')
@@ -8043,7 +8046,7 @@ SET coalesced_comment_ids = (
     runtime_connected_apps = $12
 WHERE id = (
     SELECT t.id FROM agent_task_queue t
-    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $13
+    WHERE t.context->>'wakeup_id' IS NULL AND COALESCE(t.context->>'type','') <> 'remote_sop' AND t.issue_id = $13
       AND t.agent_id = $14
       -- An unclaimed generic turn can become a leader turn. Never overwrite
       -- a worker obligation or a different squad's leader context.
@@ -8235,7 +8238,7 @@ SET coalesced_comment_ids = (
     trigger_summary = $2
 WHERE id = (
     SELECT t.id FROM agent_task_queue t
-    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $3
+    WHERE t.context->>'wakeup_id' IS NULL AND COALESCE(t.context->>'type','') <> 'remote_sop' AND t.issue_id = $3
       AND t.agent_id = $4
       AND t.comment_thread_id IS NOT DISTINCT FROM comment_thread_root_id($1::uuid)
       AND (
@@ -9670,7 +9673,7 @@ SET coalesced_comment_ids = (
     )
 WHERE id = (
     SELECT t.id FROM agent_task_queue t
-    WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = $2
+    WHERE t.context->>'wakeup_id' IS NULL AND COALESCE(t.context->>'type','') <> 'remote_sop' AND t.issue_id = $2
       AND t.agent_id = $3
       AND t.comment_thread_id IS NOT DISTINCT FROM comment_thread_root_id($1::uuid)
       AND t.status IN ('dispatched', 'running', 'waiting_local_directory')

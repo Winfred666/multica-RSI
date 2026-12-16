@@ -1,6 +1,7 @@
 package execenv
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +11,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"text/template"
 
+	"github.com/multica-ai/multica/harness"
 	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
@@ -54,8 +57,8 @@ const (
 	runtimeManagedSeparator = "\n\n"
 )
 
-// runtimeGOOS is the host-platform string used by buildMetaSkillContent and
-// BuildCommentReplyInstructions to emit Windows-specific guidance. Defaults
+// runtimeGOOS is the host-platform string exposed to startup templates
+// to emit Windows-specific guidance. Defaults
 // to runtime.GOOS; tests override it to exercise the cross-platform branches
 // deterministically without having to run on every target OS.
 var runtimeGOOS = runtime.GOOS
@@ -170,7 +173,7 @@ func formatProjectResource(r ProjectResourceForEnv) string {
 	}
 }
 
-// InjectRuntimeConfig writes the meta skill content into the runtime-specific
+// InjectRuntimeConfig renders the workspace startup template into the runtime-specific
 // config file so the agent discovers its environment through its native mechanism.
 //
 // For Claude:   writes {workDir}/CLAUDE.md  (skills discovered natively from .claude/skills/)
@@ -195,16 +198,16 @@ func formatProjectResource(r ProjectResourceForEnv) string {
 // For Grok:        writes {workDir}/AGENTS.md  (Grok Build CLI reads AGENTS.md natively from the workdir)
 // For Qwen:        writes {workDir}/QWEN.md (Qwen Code's native context file; it also reads AGENTS.md, but QWEN.md avoids cross-runtime ambiguity)
 func InjectRuntimeConfig(workDir, provider string, ctx TaskContextForEnv) (string, error) {
+	content, err := renderStartupPrompt(provider, ctx)
+	if err != nil {
+		return "", err
+	}
 	if runtimeBriefInRuleFiles(provider) {
-		content, segments := buildMetaSkillSegments(provider, ctx)
-		// Drop the previous run's parts and any brief block an older daemon
-		// appended to AGENTS.md before writing the current parts.
 		if err := CleanupRuntimeConfig(workDir, provider); err != nil {
 			return content, err
 		}
-		return content, writeAntigravityRuleFiles(workDir, segments)
+		return content, writeAntigravityRuleFiles(workDir, []briefSegment{{kind: briefSegmentRules, text: content}})
 	}
-	content := buildMetaSkillContent(provider, ctx)
 	path := runtimeConfigPath(workDir, provider)
 	if path == "" {
 		// Unknown provider — skip config injection, prompt-only mode.
@@ -558,14 +561,48 @@ func CleanupRuntimeConfig(workDir, provider string) error {
 	return os.WriteFile(path, []byte(remainder), 0o644)
 }
 
-// buildMetaSkillContent generates the meta skill markdown that teaches the
-// agent about the Multica runtime environment and available CLI tools.
-//
-// The brief is assembled by buildMetaSkillContentSlim (runtime_config_sections.go),
-// which applies kind-driven section gating + per-section prose compression.
-// This used to be gated behind the `runtime_brief_slim` feature flag against a
-// legacy verbose brief; the flag has been retired (MUL-4297) and the slim brief
-// is now the only path.
-func buildMetaSkillContent(provider string, ctx TaskContextForEnv) string {
-	return buildMetaSkillContentSlim(provider, ctx)
+func parseStartupTemplate(source string) (*template.Template, error) {
+	tmpl, err := template.New("workspace startup prompt").Option("missingkey=error").Funcs(template.FuncMap{
+		"trim":      strings.TrimSpace,
+		"trimRight": strings.TrimRight,
+		"replace":   strings.ReplaceAll,
+		"split":     strings.Split,
+		"markdown":  sanitizeNameForBriefMarkdown,
+		"token":     sanitizeBriefCodeToken,
+		"resource":  formatProjectResource,
+		"channel":   ChannelDisplayName,
+	}).Parse(source)
+	if err != nil {
+		return nil, fmt.Errorf("parse workspace startup prompt: %w", err)
+	}
+	return tmpl, nil
+}
+
+// renderStartupPrompt renders workspace.context as the complete startup prompt.
+// Template data contains the claim context plus the daemon's OS and provider.
+func renderStartupPrompt(provider string, ctx TaskContextForEnv) (string, error) {
+	source := ctx.WorkspaceContext
+	plain := !strings.Contains(source, "{{")
+	if plain {
+		source = harness.StartupPrompt
+	}
+	tmpl, err := parseStartupTemplate(source)
+	if err != nil {
+		return "", err
+	}
+	ctx.AgentSkills = modelVisibleSkills(ctx.AgentSkills)
+	data := struct {
+		TaskContextForEnv
+		OS       string
+		Provider string
+	}{ctx, runtimeGOOS, provider}
+	var output bytes.Buffer
+	if err := tmpl.Execute(&output, data); err != nil {
+		return "", fmt.Errorf("render workspace startup prompt: %w", err)
+	}
+	if plain && strings.TrimSpace(ctx.WorkspaceContext) != "" {
+		output.WriteString("\n## Workspace context\n\n")
+		output.WriteString(ctx.WorkspaceContext)
+	}
+	return output.String(), nil
 }

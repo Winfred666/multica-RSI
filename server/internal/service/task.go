@@ -55,7 +55,8 @@ type TaskService struct {
 	// TerminalWakeup pushes daemon:task_terminal to the daemon holding a task
 	// once the server moves it to a terminal state. Nil skips the hint; the
 	// daemon's status poll remains the correctness path.
-	TerminalWakeup TaskTerminalNotifier
+	TerminalWakeup  TaskTerminalNotifier
+	RouteAgentReply func(context.Context, db.Issue, db.Comment, *db.Comment, pgtype.UUID)
 	// ReadSelector routes the reads that opt into eventual consistency to the
 	// read replica when one is configured. Nil keeps them on Queries.
 	ReadSelector *dbreader.Selector
@@ -1626,11 +1627,15 @@ func (s *TaskService) EnqueueTaskForSquadLeaderWithHandoff(ctx context.Context, 
 	return s.enqueueMentionTask(ctx, issue, leaderID, pgtype.UUID{}, true, squadID, false, handoffNote, actorUserID, pgtype.UUID{}, OriginDerived)
 }
 
-func (s *TaskService) enqueueMentionTask(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID, isLeader bool, squadID pgtype.UUID, forceFreshSession bool, handoffNote string, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, origin RunOrigin) (db.AgentTaskQueue, error) {
-	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, agentID, triggerCommentID, nil, isLeader, squadID, forceFreshSession, handoffNote, actorUserID, rerunOfTaskID, origin, false, false)
+func (s *TaskService) EnqueueRemoteSOPTask(ctx context.Context, issue db.Issue, commentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, issue.AssigneeID, commentID, nil, false, pgtype.UUID{}, false, "", pgtype.UUID{}, pgtype.UUID{}, OriginNamed, false, false, protocol.TaskKindRemoteSOP)
 }
 
-func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID, coalescedCommentIDs []pgtype.UUID, isLeader bool, squadID pgtype.UUID, forceFreshSession bool, handoffNote string, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, origin RunOrigin, freshRerun, workflowHandoff bool) (db.AgentTaskQueue, error) {
+func (s *TaskService) enqueueMentionTask(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID, isLeader bool, squadID pgtype.UUID, forceFreshSession bool, handoffNote string, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, origin RunOrigin) (db.AgentTaskQueue, error) {
+	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, agentID, triggerCommentID, nil, isLeader, squadID, forceFreshSession, handoffNote, actorUserID, rerunOfTaskID, origin, false, false, "")
+}
+
+func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID, coalescedCommentIDs []pgtype.UUID, isLeader bool, squadID pgtype.UUID, forceFreshSession bool, handoffNote string, actorUserID pgtype.UUID, rerunOfTaskID pgtype.UUID, origin RunOrigin, freshRerun, workflowHandoff bool, taskType string) (db.AgentTaskQueue, error) {
 	if err := guardIssueNotInTriage(ctx, s.Queries, issue.ID, origin); err != nil {
 		return db.AgentTaskQueue{}, err
 	}
@@ -1689,6 +1694,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		RuleVersionID:        attr.RuleVersionID,
 		RerunOfTaskID:        rerunOfTaskID,
 		FreshRerun:           pgtype.Bool{Bool: freshRerun, Valid: true},
+		TaskType:             pgtype.Text{String: taskType, Valid: taskType != ""},
 		RuntimeMcpOverlay:    runtimeMCPOverlay.Overlay,
 		RuntimeConnectedApps: runtimeMCPOverlay.ConnectedApps,
 		OriginatorSource:     attrSource,
@@ -5344,14 +5350,8 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 	slog.Info("task completed", "task_id", util.UUIDToString(task.ID), "issue_id", util.UUIDToString(task.IssueID))
 	s.captureTaskCompleted(ctx, task)
 
-	// Invariant: every completed issue task must have at least one agent
-	// comment on the issue, so the user always sees something when a run
-	// ends. If the agent posted a comment during execution (result, progress
-	// ping, or CLI reply), HasAgentCommentedSince returns true and we skip.
-	// Otherwise, synthesize one from the final output. For comment-triggered
-	// tasks, TriggerCommentID threads the fallback under the original comment;
-	// for assignment-triggered tasks it is NULL and the fallback is top-level.
-	// Chat tasks have no IssueID and are handled separately below.
+	// Deliver the final reply once. Progress and replies from concurrent runs
+	// must not consume this task's answer.
 	if task.IssueID.Valid {
 		suppressNoActionComment, err := HasSquadLeaderNoActionEvaluationForTask(ctx, s.Queries, task)
 		if err != nil {
@@ -5362,10 +5362,11 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 				"error", err,
 			)
 		}
-		agentCommented, _ := s.Queries.HasAgentCommentedSince(ctx, db.HasAgentCommentedSinceParams{
-			IssueID:  task.IssueID,
-			AuthorID: task.AgentID,
-			Since:    task.StartedAt,
+		agentCommented, _ := s.Queries.HasAgentReplyForTask(ctx, db.HasAgentReplyForTaskParams{
+			IssueID:      task.IssueID,
+			AuthorID:     task.AgentID,
+			SourceTaskID: task.ID,
+			Since:        task.StartedAt,
 		})
 		// A scheduled wakeup check that found nothing new ends with a check-in
 		// instead of a comment (see IssueWakeupService.CheckIn).
@@ -5387,7 +5388,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 						// Redact first, then bound: a runaway raw-stream Output (GH #5455)
 						// must never reach the issue thread, even as a clipped excerpt.
 						content := truncateFallbackCommentBody(redact.Text(body), maxSynthesizedFallbackCommentRunes)
-						s.createAgentComment(ctx, task.IssueID, task.AgentID, content, "comment", task.TriggerCommentID, task.ID)
+						s.createAgentComment(ctx, task, content, "comment")
 					}
 				}
 			}
@@ -6085,7 +6086,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	// in addition to the coordinator recovery signal, preserving visibility on
 	// both sides of a cross-issue handoff.
 	if errMsg != "" && task.IssueID.Valid && retried == nil {
-		s.createAgentComment(ctx, task.IssueID, task.AgentID, redact.Text(errMsg), "system", task.TriggerCommentID, task.ID)
+		s.createAgentComment(ctx, task, redact.Text(errMsg), "system")
 	}
 
 	// Quick-create tasks: push a failure inbox notification to the
@@ -6829,7 +6830,7 @@ func (s *TaskService) enqueueRerunTask(ctx context.Context, issue db.Issue, agen
 		util.UUIDToString(issue.AssigneeID) == util.UUIDToString(agentID) {
 		return s.enqueueIssueTaskWithCommentPlan(ctx, issue, triggerCommentID, coalescedCommentIDs, true, "", actorUserID, rerunOfTaskID, pgtype.Timestamptz{}, origin, fresh, false)
 	}
-	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, true, "", actorUserID, rerunOfTaskID, origin, fresh, false)
+	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, agentID, triggerCommentID, coalescedCommentIDs, isLeader, squadID, true, "", actorUserID, rerunOfTaskID, origin, fresh, false, "")
 }
 
 // The bulk terminal writes below are the sweeper, archive and daemon-recovery
@@ -7011,7 +7012,7 @@ func (s *TaskService) HandleFailedTasks(ctx context.Context, tasks []db.AgentTas
 			// Same terminal-failure comment FailTaskWithTransition posts, so
 			// swept tasks are not silent on their issue.
 			if t.IssueID.Valid && t.Error.String != "" {
-				s.createAgentComment(ctx, t.IssueID, t.AgentID, redact.Text(t.Error.String), "system", t.TriggerCommentID, t.ID)
+				s.createAgentComment(ctx, t, redact.Text(t.Error.String), "system")
 			}
 		}
 
@@ -8625,7 +8626,35 @@ func commentEventFields(c db.Comment) map[string]any {
 	}
 }
 
-func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID pgtype.UUID, content, commentType string, parentID, sourceTaskID pgtype.UUID) {
+// A recovery signal is a hidden system comment. Reply to its original
+// delegation, or to the latest visible comment in a coalesced run.
+func (s *TaskService) agentReplyParent(ctx context.Context, issue db.Issue, task db.AgentTaskQueue) (pgtype.UUID, *db.Comment) {
+	id := task.TriggerCommentID
+	for i := len(task.CoalescedCommentIds); id.Valid; i-- {
+		row, err := s.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: id, WorkspaceID: issue.WorkspaceID})
+		if err != nil || row.IssueID != issue.ID {
+			return id, nil
+		}
+		if !IsDelegatedFailureRecoveryComment(row) {
+			return id, &row
+		}
+		if row.ParentID.Valid {
+			parent, err := s.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: row.ParentID, WorkspaceID: issue.WorkspaceID})
+			if err != nil || parent.IssueID != issue.ID {
+				return row.ParentID, nil
+			}
+			return parent.ID, &parent
+		}
+		if i == 0 {
+			break
+		}
+		id = task.CoalescedCommentIds[i-1]
+	}
+	return pgtype.UUID{}, nil
+}
+
+func (s *TaskService) createAgentComment(ctx context.Context, task db.AgentTaskQueue, content, commentType string) {
+	issueID, agentID, parentID, sourceTaskID := task.IssueID, task.AgentID, task.TriggerCommentID, task.ID
 	if content == "" {
 		return
 	}
@@ -8640,8 +8669,12 @@ func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID p
 	// Resolve the thread root for thread-level side effects without overwriting
 	// parentID. The stored parent_id must remain the exact comment being replied
 	// to; recursive thread reads recover the root when needed.
-	var rootComment *db.Comment
-	if parentID.Valid {
+	var parent *db.Comment
+	if commentType == "comment" {
+		parentID, parent = s.agentReplyParent(ctx, issue, task)
+	}
+	rootComment := parent
+	if parentID.Valid && (parent == nil || parent.ParentID.Valid) {
 		if root, err := s.Queries.GetThreadRoot(ctx, db.GetThreadRootParams{
 			CommentID:   parentID,
 			WorkspaceID: issue.WorkspaceID,
@@ -8667,10 +8700,12 @@ func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID p
 	commentFields := commentEventFields(comment)
 	commentFields["revision"] = comment.Revision
 	payload := map[string]any{
-		"comment":        commentFields,
-		"issue_title":    issue.Title,
-		"issue_status":   issue.Status,
-		"issue_revision": created.IssueRevision,
+		"comment":             commentFields,
+		"issue_assignee_type": util.TextToPtr(issue.AssigneeType),
+		"issue_assignee_id":   util.UUIDToPtr(issue.AssigneeID),
+		"issue_title":         issue.Title,
+		"issue_status":        issue.Status,
+		"issue_revision":      created.IssueRevision,
 	}
 	AddCommentIssueTouch(payload, created.IssueUpdatedAt, created.IssueLastActivityAt)
 	s.Bus.Publish(events.Event{
@@ -8681,6 +8716,9 @@ func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID p
 		Payload:     payload,
 	})
 	s.AutoUnresolveThreadOnReply(ctx, rootComment, util.UUIDToString(issue.WorkspaceID), "agent", util.UUIDToString(agentID), sourceTaskID)
+	if commentType == "comment" && s.RouteAgentReply != nil {
+		s.RouteAgentReply(ctx, issue, comment, parent, task.OriginatorUserID)
+	}
 }
 
 // AutoUnresolveThreadOnReply clears resolved_at on the thread root when a

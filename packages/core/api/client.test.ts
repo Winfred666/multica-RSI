@@ -3474,9 +3474,24 @@ describe("ApiClient shared credential across windows", () => {
       return jsonResponse({ error: "unauthorized" }, 401);
     }));
 
-    await expect(client.markOnboardingComplete()).rejects.toBeInstanceOf(ApiError);
+    await expect(client.markOnboardingComplete()).rejects.toMatchObject({ status: 401, sessionRejection: "stale" });
     expect(onUnauthorized).not.toHaveBeenCalled();
     expect(client.getToken()).toBe("signed-in");
+  });
+
+  it("ends the session when a CSRF retry uses the new credential and gets a 401", async () => {
+    const onUnauthorized = vi.fn();
+    const client = new ApiClient("https://api.example.test", { onUnauthorized });
+    client.setToken("old-token");
+    vi.stubGlobal("fetch", vi.fn()
+      .mockImplementationOnce(async () => {
+        client.setToken("new-token");
+        return jsonResponse({ error: "CSRF validation failed" }, 403);
+      })
+      .mockResolvedValueOnce(jsonResponse({ error: "invalid token" }, 401)));
+
+    await expect(client.markOnboardingComplete()).rejects.toMatchObject({ status: 401, sessionRejection: "handled" });
+    expect(onUnauthorized).toHaveBeenCalledOnce();
   });
 
   // ...but a genuine expiry still ends the session: nothing replaced the

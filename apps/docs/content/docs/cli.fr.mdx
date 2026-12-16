@@ -14,13 +14,7 @@ Le CLI Multica sert à la fois à connecter des runtimes locaux et à gérer, de
 <Tab value="macOS / Linux">
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash
-```
-
-Si Homebrew est installé, vous pouvez aussi exécuter :
-
-```bash
-brew install multica-ai/tap/multica
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash
 ```
 
 </Tab>
@@ -29,7 +23,7 @@ brew install multica-ai/tap/multica
 Dans PowerShell, exécutez :
 
 ```powershell
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 ```
 
 </Tab>
@@ -105,6 +99,21 @@ Inviter des membres :
 ```bash
 multica workspace member invite teammate@example.com
 multica workspace member invite admin@example.com --role admin
+```
+
+## Procédures et décisions humaines [#sop]
+
+Utilisez Python 3 et la CLI RSI pour [créer une procédure](https://github.com/Winfred666/multica-RSI/blob/main/docs/SOP_SHOWCASE.md). Une personne peut répondre à une question en attente dans le fil de la tâche.
+
+Définissez `ISSUE_ID` avec l’identifiant d’une tâche de test de votre espace de travail.
+
+```bash
+multica sop docs
+multica sop dev init .agents/skills/first-run --minimal
+multica sop dev validate .agents/skills/first-run
+multica sop run first-run --issue "$ISSUE_ID"
+multica sop run first-run finish --issue "$ISSUE_ID"
+multica workspace package --default --output json
 ```
 
 ## Opérations courantes sur les tâches

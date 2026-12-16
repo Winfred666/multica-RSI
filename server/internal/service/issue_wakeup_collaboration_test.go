@@ -9,6 +9,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/eventcontract"
 )
 
@@ -129,7 +130,8 @@ func TestIssueWakeupReplyUnresolveKeepsSource(t *testing.T) {
 	run := f.Task(t, agent, testutil.Cols{"issue_id": issue, "runtime_id": testutil.Raw("(SELECT runtime_id FROM agent WHERE id='" + agent + "')")})
 	f.Cleanup(t, "DELETE FROM comment WHERE source_task_id=$1", run)
 	f.Exec(t, "UPDATE agent_task_queue SET context=jsonb_build_object('wakeup_id',$2::text) WHERE id=$1", run, util.UUIDToString(w.ID))
-	s.Tasks.createAgentComment(context.Background(), issue, parseTestUUID(t, agent), "own reply", "comment", parseTestUUID(t, parent), parseTestUUID(t, run))
+	task := db.AgentTaskQueue{ID: parseTestUUID(t, run), IssueID: issue, AgentID: parseTestUUID(t, agent), TriggerCommentID: parseTestUUID(t, parent)}
+	s.Tasks.createAgentComment(context.Background(), task, "own reply", "comment")
 	if n := f.Count(t, "SELECT count(*) FROM comment WHERE id=$1 AND resolved_at IS NULL", parent); n != 1 {
 		t.Fatal("reply did not reopen thread")
 	}
@@ -138,7 +140,7 @@ func TestIssueWakeupReplyUnresolveKeepsSource(t *testing.T) {
 	}
 	f.Exec(t, "UPDATE agent_task_queue SET context='{}' WHERE id=$1", run)
 	f.Exec(t, "UPDATE comment SET resolved_at=now(),resolved_by_type='member',resolved_by_id=$2 WHERE id=$1", parent, f.UserID)
-	s.Tasks.createAgentComment(context.Background(), issue, parseTestUUID(t, agent), "external reply", "comment", parseTestUUID(t, parent), parseTestUUID(t, run))
+	s.Tasks.createAgentComment(context.Background(), task, "external reply", "comment")
 	if n := f.Count(t, "SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND payload->>'source_task_id'=$2", w.ID, run); n != 1 {
 		t.Fatalf("external reply not attributed: %d", n)
 	}

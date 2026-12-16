@@ -2207,5 +2207,17 @@
     "project_updated": "プロジェクトを更新しました",
     "issue_moved": "イシューを移動しました",
     "issue_updated": "イシューを更新しました"
+  },
+  "sop": {
+    "waiting": "回答待ち",
+    "failed": "失敗",
+    "submit": "送信",
+    "answered": "回答済み",
+    "submitting": "送信中…",
+    "not_queued": "回答をキューに追加できませんでした。担当エージェントとアクセス権を確認し、もう一度お試しください。",
+    "submitted": "送信済み。ワークフローの確認を待っています。",
+    "source_thread": "元のスレッド",
+    "loading_context": "元のスレッドを読み込み中…",
+    "context_unavailable": "元のスレッドを表示できません。元のリンクを開いてください。"
   }
 }

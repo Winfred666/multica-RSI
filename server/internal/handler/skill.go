@@ -56,16 +56,17 @@ func sanitizeNullBytesPtr(s *string) *string {
 // --- Response structs ---
 
 type SkillResponse struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspace_id"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Content     string  `json:"content"`
-	Config      any     `json:"config"`
-	Revision    int64   `json:"revision"`
-	CreatedBy   *string `json:"created_by"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	IsSystemSkill bool    `json:"is_system_skill"`
+	ID            string  `json:"id"`
+	WorkspaceID   string  `json:"workspace_id"`
+	Name          string  `json:"name"`
+	Description   string  `json:"description"`
+	Content       string  `json:"content"`
+	Config        any     `json:"config"`
+	Revision      int64   `json:"revision"`
+	CreatedBy     *string `json:"created_by"`
+	CreatedAt     string  `json:"created_at"`
+	UpdatedAt     string  `json:"updated_at"`
 }
 
 // SkillSummaryResponse is the list-endpoint shape: everything SkillResponse
@@ -74,14 +75,15 @@ type SkillResponse struct {
 // links (GH multica-ai/multica#2174). Detail endpoints still return the full
 // SkillResponse with content.
 type SkillSummaryResponse struct {
-	ID          string  `json:"id"`
-	WorkspaceID string  `json:"workspace_id"`
-	Name        string  `json:"name"`
-	Description string  `json:"description"`
-	Config      any     `json:"config"`
-	CreatedBy   *string `json:"created_by"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	IsSystemSkill bool    `json:"is_system_skill"`
+	ID            string  `json:"id"`
+	WorkspaceID   string  `json:"workspace_id"`
+	Name          string  `json:"name"`
+	Description   string  `json:"description"`
+	Config        any     `json:"config"`
+	CreatedBy     *string `json:"created_by"`
+	CreatedAt     string  `json:"created_at"`
+	UpdatedAt     string  `json:"updated_at"`
 	// Enabled is only populated for agent-scoped skill responses. Workspace
 	// skill lists describe the skill itself, so they omit assignment state.
 	Enabled *bool `json:"enabled,omitempty"`
@@ -185,16 +187,17 @@ func writeSkillImportDuplicateConflict(w http.ResponseWriter, existing ExistingS
 
 func skillToResponse(s db.Skill) SkillResponse {
 	return SkillResponse{
-		ID:          uuidToString(s.ID),
-		WorkspaceID: uuidToString(s.WorkspaceID),
-		Name:        s.Name,
-		Description: s.Description,
-		Content:     s.Content,
-		Config:      decodeSkillConfig(s.Config),
-		Revision:    s.Revision,
-		CreatedBy:   uuidToPtr(s.CreatedBy),
-		CreatedAt:   timestampToString(s.CreatedAt),
-		UpdatedAt:   timestampToString(s.UpdatedAt),
+		ID:            uuidToString(s.ID),
+		WorkspaceID:   uuidToString(s.WorkspaceID),
+		Name:          s.Name,
+		Description:   s.Description,
+		Content:       s.Content,
+		Config:        decodeSkillConfig(s.Config),
+		Revision:      s.Revision,
+		CreatedBy:     uuidToPtr(s.CreatedBy),
+		CreatedAt:     timestampToString(s.CreatedAt),
+		UpdatedAt:     timestampToString(s.UpdatedAt),
+		IsSystemSkill: s.IsSystemSkill,
 	}
 }
 
@@ -243,16 +246,18 @@ func skillSummaryToResponse(
 	config []byte,
 	createdBy pgtype.UUID,
 	createdAt, updatedAt pgtype.Timestamptz,
+	isSystemSkill bool,
 ) SkillSummaryResponse {
 	return SkillSummaryResponse{
-		ID:          uuidToString(id),
-		WorkspaceID: uuidToString(workspaceID),
-		Name:        name,
-		Description: description,
-		Config:      decodeSkillConfig(config),
-		CreatedBy:   uuidToPtr(createdBy),
-		CreatedAt:   timestampToString(createdAt),
-		UpdatedAt:   timestampToString(updatedAt),
+		ID:            uuidToString(id),
+		WorkspaceID:   uuidToString(workspaceID),
+		Name:          name,
+		Description:   description,
+		Config:        decodeSkillConfig(config),
+		CreatedBy:     uuidToPtr(createdBy),
+		CreatedAt:     timestampToString(createdAt),
+		UpdatedAt:     timestampToString(updatedAt),
+		IsSystemSkill: isSystemSkill,
 	}
 }
 
@@ -290,11 +295,12 @@ func contentHash(content string) string {
 // --- Request structs ---
 
 type CreateSkillRequest struct {
-	Name        string                   `json:"name"`
-	Description string                   `json:"description"`
-	Content     string                   `json:"content"`
-	Config      any                      `json:"config"`
-	Files       []CreateSkillFileRequest `json:"files,omitempty"`
+	IsSystemSkill bool                     `json:"is_system_skill"`
+	Name          string                   `json:"name"`
+	Description   string                   `json:"description"`
+	Content       string                   `json:"content"`
+	Config        any                      `json:"config"`
+	Files         []CreateSkillFileRequest `json:"files,omitempty"`
 }
 
 type CreateSkillFileRequest struct {
@@ -303,11 +309,12 @@ type CreateSkillFileRequest struct {
 }
 
 type UpdateSkillRequest struct {
-	Name        *string                  `json:"name"`
-	Description *string                  `json:"description"`
-	Content     *string                  `json:"content"`
-	Config      any                      `json:"config"`
-	Files       []CreateSkillFileRequest `json:"files,omitempty"`
+	IsSystemSkill *bool                    `json:"is_system_skill"`
+	Name          *string                  `json:"name"`
+	Description   *string                  `json:"description"`
+	Content       *string                  `json:"content"`
+	Config        any                      `json:"config"`
+	Files         []CreateSkillFileRequest `json:"files,omitempty"`
 	// BaseRevision is the skill revision the client edited; the write is
 	// refused with 409 if anyone saved since. Optional: omitted keeps
 	// last-write-wins for clients that predate skill revisions.
@@ -379,7 +386,7 @@ func (h *Handler) ListSkills(w http.ResponseWriter, r *http.Request) {
 	for i, s := range skills {
 		resp[i] = skillSummaryToResponse(
 			s.ID, s.WorkspaceID, s.Name, s.Description, s.Config,
-			s.CreatedBy, s.CreatedAt, s.UpdatedAt,
+			s.CreatedBy, s.CreatedAt, s.UpdatedAt, s.IsSystemSkill,
 		)
 		// Own a non-nil slice so JSON is `labels: []` (not `null`/omitted).
 		// append(nil, xs...) keeps a nil header when xs is empty.
@@ -530,7 +537,7 @@ func (h *Handler) writeSkillMetadata(w http.ResponseWriter, r *http.Request, ski
 	writeJSON(w, http.StatusOK, SkillWithFileMetadataResponse{
 		SkillSummaryResponse: skillSummaryToResponse(
 			skill.ID, skill.WorkspaceID, skill.Name, skill.Description,
-			skill.Config, skill.CreatedBy, skill.CreatedAt, skill.UpdatedAt,
+			skill.Config, skill.CreatedBy, skill.CreatedAt, skill.UpdatedAt, skill.IsSystemSkill,
 		),
 		Revision:    skill.Revision,
 		ContentSize: int64(len(skill.Content)),
@@ -575,13 +582,14 @@ func (h *Handler) CreateSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp, err := h.createSkillWithFiles(r.Context(), skillCreateInput{
-		WorkspaceID: workspaceUUID,
-		CreatorID:   creatorUUID,
-		Name:        req.Name,
-		Description: req.Description,
-		Content:     req.Content,
-		Config:      req.Config,
-		Files:       req.Files,
+		WorkspaceID:   workspaceUUID,
+		CreatorID:     creatorUUID,
+		Name:          req.Name,
+		Description:   req.Description,
+		Content:       req.Content,
+		Config:        req.Config,
+		Files:         req.Files,
+		IsSystemSkill: req.IsSystemSkill,
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -723,6 +731,9 @@ func (h *Handler) UpdateSkill(w http.ResponseWriter, r *http.Request) {
 		params.Config = config
 	}
 
+	if req.IsSystemSkill != nil {
+		params.IsSystemSkill = pgtype.Bool{Bool: *req.IsSystemSkill, Valid: true}
+	}
 	skill, err = qtx.UpdateSkill(r.Context(), params)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -2921,7 +2932,7 @@ func (h *Handler) ListAgentSkills(w http.ResponseWriter, r *http.Request) {
 	for i, s := range skills {
 		resp[i] = skillSummaryToResponse(
 			s.ID, s.WorkspaceID, s.Name, s.Description, s.Config,
-			s.CreatedBy, s.CreatedAt, s.UpdatedAt,
+			s.CreatedBy, s.CreatedAt, s.UpdatedAt, s.IsSystemSkill,
 		)
 		resp[i].Enabled = &s.Enabled
 	}
@@ -3131,7 +3142,7 @@ func (h *Handler) writeUpdatedAgentSkills(w http.ResponseWriter, r *http.Request
 	for i, s := range skills {
 		resp[i] = skillSummaryToResponse(
 			s.ID, s.WorkspaceID, s.Name, s.Description, s.Config,
-			s.CreatedBy, s.CreatedAt, s.UpdatedAt,
+			s.CreatedBy, s.CreatedAt, s.UpdatedAt, s.IsSystemSkill,
 		)
 		resp[i].Enabled = &s.Enabled
 	}

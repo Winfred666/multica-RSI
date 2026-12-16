@@ -2207,5 +2207,17 @@
     "project_updated": "项目已更新",
     "issue_moved": "任务已移动",
     "issue_updated": "任务已更新"
+  },
+  "sop": {
+    "waiting": "等待回答",
+    "failed": "失败",
+    "submit": "提交",
+    "answered": "已回答",
+    "submitting": "提交中...",
+    "not_queued": "回答未能加入队列。请检查负责的智能体和你的访问权限，然后重试。",
+    "submitted": "已提交，等待工作流确认。",
+    "source_thread": "来源讨论串",
+    "loading_context": "正在加载来源讨论串...",
+    "context_unavailable": "来源讨论串不可用。请打开来源链接。"
   }
 }

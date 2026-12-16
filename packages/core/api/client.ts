@@ -666,6 +666,14 @@ import {
   EMPTY_SHARE_LINK_INFO,
   EMPTY_JOIN_SHARE_LINK_RESPONSE,
   WorkspaceListItemSchema,
+  WorkspacePackageSchema,
+  WorkspacePackageInventorySchema,
+  WorkspacePackageCountsSchema,
+  type WorkspacePackage,
+  type WorkspacePackageCategory,
+  type WorkspacePackageCounts,
+  type WorkspacePackageInventory,
+  type WorkspacePackageSelection,
   WorkspacePinnedSchema,
   ListMcpCallLogsResponseSchema,
   McpOAuthGrantListSchema,
@@ -769,6 +777,9 @@ function parseRuntimeUpdate(raw: unknown, endpoint: string): RuntimeUpdate {
 }
 
 export class ApiError extends Error {
+  // Bootstrap can retry a replaced credential without repeating the client's
+  // logout after another window has already signed in.
+  sessionRejection?: "stale" | "handled";
   readonly status: number;
   readonly statusText: string;
   // Raw decoded JSON body (when the server returned one). Carries structured
@@ -1365,17 +1376,19 @@ export class ApiClient {
    * 401 may land after the user has signed in again (#10190). Cookie mode is
    * null on both sides, so its expiries still end the session.
    */
-  private handleUnauthorized(credentialUsed: string | null, reason?: SessionEndReason) {
+  private handleUnauthorized(credentialUsed: string | null, reason?: SessionEndReason): ApiError["sessionRejection"] {
     if (this.getToken() !== credentialUsed) {
-      this.logger.info("ignoring 401 for a credential that has since been replaced");
-      return;
+      this.logger.info("ignoring a rejection for a credential that has since been replaced");
+      return "stale";
     }
     this.token = null;
     // Workspace id is owned by the URL-driven workspace-storage singleton
     // (set by [workspaceSlug]/layout.tsx). On 401, the auth flow navigates
     // to /login which leaves the workspace route, and the next workspace
     // entry will overwrite the id. No clear needed here.
-    this.options.onUnauthorized?.(reason);
+    if (!this.options.onUnauthorized) return;
+    this.options.onUnauthorized(reason);
+    return "handled";
   }
 
   private async parseErrorMessage(res: Response, fallback: string): Promise<string> {
@@ -1427,9 +1440,8 @@ export class ApiClient {
       ...((init?.headers as Record<string, string>) ?? {}),
     });
 
-    // Captured before the request so a late 401 can be matched against the
-    // credential it actually used, not whatever is current when it lands.
-    const credentialUsed = this.getToken();
+    // A CSRF retry can send a different credential from the first attempt.
+    let credentialUsed: string | null = null;
 
     this.logger.info(`→ ${method} ${path}`, { rid });
 
@@ -1442,6 +1454,7 @@ export class ApiClient {
 
     const { readOnly: _readOnly, ...requestInit } = init ?? {};
     const send = async () => {
+      credentialUsed = this.getToken();
       try {
         return await fetch(`${this.baseUrl}${path}`, {
           ...requestInit,
@@ -1484,14 +1497,15 @@ export class ApiClient {
 
     if (!res.ok) {
       const { message, body } = await this.parseErrorBody(res, `API error: ${res.status} ${res.statusText}`);
-      if (res.status === 401) this.handleUnauthorized(credentialUsed);
+      const error = new ApiError(message, res.status, res.statusText, body, parseRetryAfter(res.headers.get("Retry-After")));
+      if (res.status === 401) error.sessionRejection = this.handleUnauthorized(credentialUsed);
       else if (res.status === 403 && isAccessNotAllowedBody(body)) {
-        this.handleUnauthorized(credentialUsed, ACCESS_NOT_ALLOWED_CODE);
+        error.sessionRejection = this.handleUnauthorized(credentialUsed, ACCESS_NOT_ALLOWED_CODE);
       }
       const logLevel = res.status === 404 ? "warn" : "error";
       this.logger[logLevel](`← ${res.status} ${path}`, { rid, duration: `${Date.now() - start}ms`, error: message });
       observer?.onEnd({ requestId: rid, status: res.status, error: message });
-      throw new ApiError(message, res.status, res.statusText, body, parseRetryAfter(res.headers.get("Retry-After")));
+      throw error;
     }
 
     this.logger.info(`← ${res.status} ${path}`, { rid, duration: `${Date.now() - start}ms` });
@@ -4082,6 +4096,38 @@ export class ApiClient {
   }
 
   // Workspaces
+  async getWorkspacePackageInventory(id: string, category?: WorkspacePackageCategory, offset = 0) {
+    const query = category ? `?category=${category}&limit=100&offset=${offset}` : "";
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}/package${query}`, { headers: workspaceHeader({ workspaceId: id }) });
+    return parseWithFallback(raw, WorkspacePackageInventorySchema, null as WorkspacePackageInventory | null, { endpoint: "GET /api/workspaces/{id}/package" });
+  }
+
+  async getDefaultWorkspacePackage(id: string) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}/package/default`, { headers: workspaceHeader({ workspaceId: id }) });
+    return parseWithFallback(raw, WorkspacePackageSchema, null as WorkspacePackage | null, { endpoint: "GET /api/workspaces/{id}/package/default" });
+  }
+
+  async inspectWorkspacePackage(id: string, pkg: unknown, selection?: WorkspacePackageSelection) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}/import/inspect`, {
+      method: "POST", body: JSON.stringify({ package: pkg, selection }), headers: workspaceHeader({ workspaceId: id }),
+    });
+    return parseWithFallback(raw, WorkspacePackageInventorySchema, null as WorkspacePackageInventory | null, { endpoint: "POST /api/workspaces/{id}/import/inspect" });
+  }
+
+  async exportWorkspacePackage(id: string, selection: WorkspacePackageSelection) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}/export`, {
+      method: "POST", body: JSON.stringify(selection), headers: workspaceHeader({ workspaceId: id }),
+    });
+    return parseWithFallback(raw, WorkspacePackageSchema, null as WorkspacePackage | null, { endpoint: "POST /api/workspaces/{id}/export" });
+  }
+
+  async importWorkspacePackage(id: string, pkg: WorkspacePackage, selection?: WorkspacePackageSelection) {
+    const raw = await this.fetch<unknown>(`/api/workspaces/${id}/import`, {
+      method: "POST", body: JSON.stringify({ package: pkg, selection }), headers: workspaceHeader({ workspaceId: id }),
+    });
+    return parseWithFallback(raw, WorkspacePackageCountsSchema, null as WorkspacePackageCounts | null, { endpoint: "POST /api/workspaces/{id}/import" });
+  }
+
   async listWorkspaces(): Promise<Workspace[]> {
     const raw = await this.fetch<unknown>("/api/workspaces");
     return parseWithFallback(raw, WorkspaceListItemSchema.array(), [] as Workspace[], {

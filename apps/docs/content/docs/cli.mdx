@@ -14,13 +14,7 @@ The Multica CLI both connects local runtimes and manages workspaces, issues, age
 <Tab value="macOS / Linux">
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash
-```
-
-With Homebrew installed, you can also run:
-
-```bash
-brew install multica-ai/tap/multica
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash
 ```
 
 </Tab>
@@ -29,7 +23,7 @@ brew install multica-ai/tap/multica
 Run in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 ```
 
 </Tab>
@@ -105,6 +99,21 @@ Invite members:
 ```bash
 multica workspace member invite teammate@example.com
 multica workspace member invite admin@example.com --role admin
+```
+
+## Procedures and human decisions [#sop]
+
+Use Python 3 and the RSI CLI to [create a procedure](https://github.com/Winfred666/multica-RSI/blob/main/docs/SOP_SHOWCASE.md). A human can answer a pending question in the issue thread.
+
+Set `ISSUE_ID` to a test issue in your workspace.
+
+```bash
+multica sop docs
+multica sop dev init .agents/skills/first-run --minimal
+multica sop dev validate .agents/skills/first-run
+multica sop run first-run --issue "$ISSUE_ID"
+multica sop run first-run finish --issue "$ISSUE_ID"
+multica workspace package --default --output json
 ```
 
 ## Common issue operations

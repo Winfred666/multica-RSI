@@ -3,8 +3,8 @@ version: 2
 project_name: multica
 
 release:
-  # Keep stable update clients on the previous complete release until the
-  # shared promotion workflow has verified every platform's artifacts.
+  use_existing_draft: true
+  # The maintainer promotes a complete RSI release after verifying its uploads.
   make_latest: false
   # GitHub rejects duplicate asset names with 422. On a same-tag rerun,
   # replace only the matching CLI artifact and retry the upload; unrelated
@@ -72,23 +72,3 @@ changelog:
   # such as @all in commit subjects. Keep every commit so all authors get credit.
   format: '{{ .SHA }} {{ replace .Message "@" "@<!-- -->" }}{{ if .Logins }} ({{ .Logins | englishJoin }}){{ end }}'
   sort: asc
-
-brews:
-  - name: multica
-    ids:
-      - versioned
-    repository:
-      owner: multica-ai
-      name: homebrew-tap
-      branch: main
-      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    directory: Formula
-    homepage: "https://github.com/multica-ai/multica"
-    description: "Multica CLI — local agent runtime and management tool for the Multica platform"
-    # No license stanza: Multica ships under the Multica License (Apache 2.0
-    # terms with additional conditions, see LICENSE), which has no SPDX
-    # identifier, so declaring "Apache-2.0" here would be a false claim.
-    install: |
-      bin.install "multica"
-    test: |
-      system "#{bin}/multica", "version"

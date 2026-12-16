@@ -136,13 +136,8 @@ func TestRunTaskListsAllocatedSkillInvocationName(t *testing.T) {
 	if got, err := os.ReadFile(userSkillPath); err != nil || string(got) != userSkill {
 		t.Fatalf("user-owned skill changed: %q, %v", got, err)
 	}
-	for _, want := range []string{
-		"load the `multica-platform-multica-multica` skill and open the reference(s)",
-		"Before creating sub-issues, read `references/sub-issues.md` in the `multica-platform-multica-multica` skill",
-	} {
-		if !strings.Contains(string(brief), want) {
-			t.Errorf("runtime brief lost platform hint %q", want)
-		}
+	if !strings.Contains(string(brief), "**multica-platform-multica-multica**") {
+		t.Errorf("runtime brief lost the allocated platform skill name: %s", brief)
 	}
 	if got, err := os.ReadFile(userPlatformPath); err != nil || string(got) != userPlatform {
 		t.Fatalf("user-owned platform skill changed: %q, %v", got, err)

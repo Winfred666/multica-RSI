@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/multica-ai/multica/server/internal/fieldlimit"
 	"github.com/multica-ai/multica/server/internal/dispatch"
+	"github.com/multica-ai/multica/server/internal/fieldlimit"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // Comments the system writes on its own are cut to the comment limit, never
@@ -37,8 +37,8 @@ func TestSystemCommentsAreTruncatedToTheLimit(t *testing.T) {
 	}
 
 	// An agent failure comment carries the error the daemon reported.
-	f.svc.TaskSvc.createAgentComment(context.Background(), parseTestUUID(t, issue), parseTestUUID(t, agent),
-		strings.Repeat("界", fieldlimit.CommentContentMaxChars+500), "system", pgtype.UUID{}, pgtype.UUID{})
+	f.svc.TaskSvc.createAgentComment(context.Background(), db.AgentTaskQueue{IssueID: parseTestUUID(t, issue), AgentID: parseTestUUID(t, agent)},
+		strings.Repeat("界", fieldlimit.CommentContentMaxChars+500), "system")
 	wantTruncated(t, stored(t, "agent"))
 
 	// A runtime refusal carries the repair command the daemon reported.

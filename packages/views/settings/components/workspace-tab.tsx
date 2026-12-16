@@ -46,6 +46,7 @@ import { setCurrentWorkspace } from "@multica/core/platform";
 import type { Workspace } from "@multica/core/types";
 import { AvatarUploadControl } from "../../common/avatar-upload-control";
 import { useNavigation } from "../../navigation";
+import { WorkspaceTransfer } from "../../workspace/workspace-transfer";
 import { DeleteWorkspaceDialog } from "./delete-workspace-dialog";
 import { PrivateProjectsSection } from "./private-projects-section";
 import { useT } from "../../i18n";
@@ -432,9 +433,9 @@ export function WorkspaceTab() {
                 value={context}
                 onChange={(event) => contextField.edit(event.target.value)}
                 onBlur={detailsAutoSave.flush}
-                rows={4}
+                rows={10}
                 disabled={!canManageWorkspace}
-                className="resize-y"
+                className="max-h-96 resize-y"
                 placeholder={t(($) => $.workspace.context_placeholder)}
               />
             )}
@@ -489,6 +490,15 @@ export function WorkspaceTab() {
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
+
+      {canManageWorkspace && (
+        <SettingsSection title={t(($) => $.workspace.transfer)}>
+          <div className="flex flex-wrap gap-2">
+            <WorkspaceTransfer wsId={workspace.id} action="import_action" />
+            <WorkspaceTransfer wsId={workspace.id} action="export_action" />
+          </div>
+        </SettingsSection>
+      )}
 
       {membersFetched && isOwner ? <PrivateProjectsSection /> : null}
 

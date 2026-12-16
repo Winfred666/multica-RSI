@@ -17,7 +17,7 @@ Auto-hospedar o Multica envolve duas partes:
 
 Elas podem ficar na mesma máquina ou em máquinas separadas. A auto-hospedagem substitui apenas a parte do Multica Cloud.
 
-Este guia usa Docker Compose. Para implantações em Kubernetes, consulte o [Guia de auto-hospedagem](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING.md#kubernetes-deployment-alternative) no repositório.
+Este guia usa Docker Compose. Para implantações em Kubernetes, consulte o [Guia de auto-hospedagem](https://github.com/Winfred666/multica-RSI/blob/main/SELF_HOSTING.md#kubernetes-deployment-alternative) no repositório.
 
 ## Antes de começar
 
@@ -46,8 +46,8 @@ O computador também precisa de pelo menos uma [ferramenta de código com IA](/p
 Na máquina que vai rodar o serviço:
 
 ```bash
-git clone --depth 1 https://github.com/multica-ai/multica.git
-cd multica
+git clone --depth 1 https://github.com/Winfred666/multica-RSI.git
+cd multica-RSI
 make selfhost
 ```
 
@@ -266,14 +266,14 @@ Instale a CLI do Multica primeiro:
 <Tab value="macOS / Linux">
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash
 ```
 
 </Tab>
 <Tab value="Windows">
 
 ```powershell
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 ```
 
 </Tab>
@@ -395,7 +395,7 @@ Em uma instalação existente, ambos os comandos produzem o **mesmo resultado** 
 <Tab value="make selfhost">
 
 ```bash
-cd multica
+cd multica-RSI
 git pull --ff-only
 make selfhost
 ```
@@ -404,7 +404,7 @@ make selfhost
 <Tab value="docker compose">
 
 ```bash
-cd multica
+cd multica-RSI
 git pull --ff-only
 docker compose -f docker-compose.selfhost.yml pull
 docker compose -f docker-compose.selfhost.yml up -d
@@ -455,7 +455,7 @@ A versão que você acaba executando é resolvida pelo `docker compose pull`, qu
 
 O Helm tem seu próprio fluxo de atualização: defina `images.backend.tag` / `images.frontend.tag` para a release desejada no seu arquivo de values e execute `helm upgrade`. Alterar a tag modifica o pod spec, fazendo o Kubernetes baixar a nova imagem e atualizar os Deployments — esse é o caminho confiável.
 
-`kubectl -n multica rollout restart` **não** é uma atualização por si só. O chart vem com `pullPolicy: IfNotPresent` (`deploy/helm/multica/values.yaml`), então um nó que já tem essa tag em cache reutiliza a imagem antiga e o restart não muda nada silenciosamente — o mesmo tipo de armadilha de uma `MULTICA_IMAGE_TAG` fixada. Se quiser acompanhar uma tag flutuante dessa forma, defina primeiro `images.backend.pullPolicy` / `images.frontend.pullPolicy` como `Always`. Consulte o [Guia de auto-hospedagem](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING.md#kubernetes-deployment-alternative).
+`kubectl -n multica rollout restart` **não** é uma atualização por si só. O chart vem com `pullPolicy: IfNotPresent` (`deploy/helm/multica/values.yaml`), então um nó que já tem essa tag em cache reutiliza a imagem antiga e o restart não muda nada silenciosamente — o mesmo tipo de armadilha de uma `MULTICA_IMAGE_TAG` fixada. Se quiser acompanhar uma tag flutuante dessa forma, defina primeiro `images.backend.pullPolicy` / `images.frontend.pullPolicy` como `Always`. Consulte o [Guia de auto-hospedagem](https://github.com/Winfred666/multica-RSI/blob/main/SELF_HOSTING.md#kubernetes-deployment-alternative).
 
 </Accordion>
 </Accordions>
@@ -476,5 +476,5 @@ Para mais cenários, consulte [Solução de problemas](/troubleshooting).
 
 - [Configuração de autenticação](/auth-setup) — configure e-mail, login com Google e escopo de cadastro.
 - [Variáveis de ambiente](/environment-variables) — referência completa de configuração do servidor.
-- [Guia de auto-hospedagem](https://github.com/multica-ai/multica/blob/main/SELF_HOSTING.md) — Kubernetes, atualizações e implantação manual.
+- [Guia de auto-hospedagem](https://github.com/Winfred666/multica-RSI/blob/main/SELF_HOSTING.md) — Kubernetes, atualizações e implantação manual.
 - [Aplicativo Desktop](/desktop-app) — conecte o Desktop a um serviço auto-hospedado.

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
 func TestUpdateComment_RequeuesDelegatedFailureRecoverySurvivor(t *testing.T) {
@@ -244,5 +246,11 @@ func TestDelegatedFailureRecoveryClaimDynamicPromptAndListFiltering(t *testing.T
 		!strings.Contains(claimed.Task.TriggerCommentContent, "[REDACTED API KEY]") ||
 		strings.Contains(claimed.Task.TriggerCommentContent, secret) {
 		t.Fatalf("claim dynamic recovery prompt unexpected: %q", claimed.Task.TriggerCommentContent)
+	}
+	taskID := claimed.Task.ID
+	testutil.Call(t, testHandler.StartTask, withURLParam(newOwnerDaemonRequest(http.MethodPost, "/tasks/"+taskID+"/start", map[string]any{}), "taskId", taskID)).Want(http.StatusOK)
+	testutil.Call(t, testHandler.CompleteTask, withURLParam(newOwnerDaemonRequest(http.MethodPost, "/tasks/"+taskID+"/complete", map[string]any{"output": "Coordination resumed."}), "taskId", taskID)).Want(http.StatusOK)
+	if n := dbfx.Count(t, `SELECT count(*) FROM comment WHERE source_task_id=$1 AND parent_id=$2 AND content='Coordination resumed.'`, taskID, rootCommentID); n != 1 {
+		t.Fatal("direct completion missed the original delegation thread")
 	}
 }

@@ -1,0 +1,13 @@
+{
+  "system_skills": [
+    "multica-issue-workflow",
+    "multica-surface-block",
+    "multica-subissue-distribute",
+    "multica-peer-mention-protocol",
+    "multica-project-resource-contract"
+  ],
+  "skills": [
+    "harness-backup-restore",
+    "multica-workspace-manipulation"
+  ]
+}

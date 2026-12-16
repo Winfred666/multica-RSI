@@ -151,3 +151,34 @@ func (h *Handler) taskRuntimeMcpOverlay(task db.AgentTaskQueue, workspaceID pgty
 	}
 	return json.RawMessage(raw), nil
 }
+
+// Both the interactive form and the workspace importer write through the same
+// codec. The database needs the placeholder and its sealed value as a pair.
+func (h *Handler) sealAgentCreateParams(params *db.CreateAgentParams, env, args, mcp []byte) error {
+	var err error
+	params.CustomEnv, params.CustomEnvSealed, err = h.sealAgentCustomEnv(params.WorkspaceID, env)
+	if err != nil {
+		return err
+	}
+	params.CustomArgs, params.CustomArgsSealed, err = h.sealAgentCustomArgs(params.WorkspaceID, args)
+	if err != nil {
+		return err
+	}
+	params.McpConfig, params.McpConfigSealed, err = h.sealAgentMcpConfig(params.WorkspaceID, mcp)
+	return err
+}
+
+func (h *Handler) sealWorkspaceMcpCreateParams(params *db.CreateWorkspaceMcpServerParams, raw []byte) error {
+	var err error
+	params.Config, params.ConfigSealed, err = h.sealWorkspaceMcpServerConfig(params.WorkspaceID, raw)
+	return err
+}
+
+func (h *Handler) sealWorkspaceMcpUpdateParams(params *db.UpdateWorkspaceMcpServerParams, raw []byte) error {
+	var err error
+	params.Config, params.ConfigSealed, err = h.sealWorkspaceMcpServerConfig(params.WorkspaceID, raw)
+	if err == nil {
+		params.SetConfig = pgtype.Bool{Bool: true, Valid: true}
+	}
+	return err
+}

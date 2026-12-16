@@ -123,7 +123,7 @@ Os estados detalhados e as regras de nova tentativa estão em [Execuções](/tas
 
 ## Limites de concorrência [#concurrency-limits]
 
-Um daemon executa no máximo 20 execuções ao mesmo tempo por padrão; cada agente, no máximo 6. A concorrência efetiva é o menor dos dois valores.
+Um daemon executa no máximo 50 execuções ao mesmo tempo por padrão; cada agente, no máximo 50. A concorrência efetiva é o menor dos dois valores.
 
 Execuções aguardando um diretório local direto (Direct) não consomem um slot de execução do daemon. Elas readquirem um slot antes de iniciar e continuam contando como trabalho sob responsabilidade do daemon para segurança de desligamento e atualização.
 

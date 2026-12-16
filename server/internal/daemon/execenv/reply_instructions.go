@@ -68,7 +68,7 @@ func BuildResumedCommentsHint(issueID, triggerCommentID, triggerThreadID string)
 	}
 	// No standalone anchor-restating sentence here (MUL-5721 OPT-1): the read
 	// command below already carries the thread anchor, and the trigger comment
-	// id reaches the agent as the reply cookbook's `--parent` value.
+	// id reaches the agent as the completion delivery target.
 	return fmt.Sprintf(
 		"You're resuming the prior session. The triggering comment is already included above. "+
 			"Server check complete. No other new comments on this issue since your last run, "+
@@ -158,103 +158,56 @@ func activeThreadID(triggerThreadID, triggerCommentID string) string {
 	return triggerCommentID
 }
 
-// BuildCommentReplyInstructions formats this turn's reply target and file-based
-// posting command. Resumed sessions must not reuse a previous --parent value.
-//
-// Write UTF-8 with --content-file so shell substitution, pipeline encoding, and
-// heredoc boundaries cannot alter the body or swallow trailing flags. Cleanup
-// must depend on a successful post. The template is shared across providers.
-func BuildCommentReplyInstructions(provider, issueID, triggerCommentID string, squadLeader bool) string {
+// IssueCompletionInstructions uses the existing terminal completion transport.
+const IssueCompletionInstructions = "Answer naturally in your final response. Successful completion publishes that answer as one issue comment. Do not create a reply file or call the CLI to post this final answer, and do not add a second acknowledgement. If an explicit quiet/no_action rule applies, leave the final response empty.\n"
+
+// BuildCommentReplyInstructions states this turn's delivery target. Resumed
+// sessions must not reuse the previous turn's target.
+func BuildCommentReplyInstructions(_ string, issueID, triggerCommentID string, _ bool) string {
 	if triggerCommentID == "" {
 		return ""
 	}
-	return buildCommentReplyInstructionsSlim(provider, issueID, triggerCommentID, squadLeader)
+	return IssueCompletionInstructions + fmt.Sprintf("Completion replies on issue %s under trigger comment %s, not a target from a previous turn.\n", issueID, triggerCommentID)
 }
 
-// buildCommentReplyInstructionsSlim is the compressed reply-instructions
-// block used by BuildCommentReplyInstructions. It was introduced in
-// MUL-3560 as the slim alternative to a legacy verbose form; the
-// `runtime_brief_slim` flag has since been retired (MUL-4297) and this is
-// now the only form.
-//
-// The slim block carries only the trigger-specific cookbook (the exact
-// `--parent` UUID, the file path, the cleanup line) plus the two
-// behavioural rules tests pin ("do NOT reuse --parent" and "do not rely
-// on `\n` escapes"). The detailed shell-hazard rationale lives in the
-// canonical `## Comment Formatting` section the same brief carries, so
-// repeating it inline at every comment-triggered step 7 would be
-// duplication, not signal.
-func buildCommentReplyInstructionsSlim(provider, issueID, triggerCommentID string, squadLeader bool) string {
-	// The squad leader's `no_action` exit (recorded via `squad activity`) is
-	// the one path where posting no comment is correct — the imperative must
-	// carry its own carve-out so a later line never contradicts the
-	// no_action rule injected above it (MUL-5442 #6493 review).
-	lead := "Post your reply as a comment — always use the trigger comment ID below, "
-	if squadLeader {
-		lead = "Unless your outcome is `no_action`, post your reply as a comment — always use the trigger comment ID below, "
-	}
-	post := fmt.Sprintf("multica issue comment add %s --parent %s --content-file ./reply.md --output table", issueID, triggerCommentID)
-	if runtimeGOOS == "windows" {
-		return lead +
-			"do NOT reuse --parent values from previous turns in this session.\n\n" +
-			"Write the body file first — never pipe via `--content-stdin` (PowerShell drops non-ASCII; full rules: ## Comment Formatting above). Use the variant for the shell your command tool runs:\n\n" +
-			gatedReplyPost(post) +
-			"Do NOT drop the exit-code check or the `&&`: a bare cleanup after a failed post reports success and deletes the body.\n\n" +
-			"Do NOT write literal `\\n` escapes to simulate line breaks; the file preserves real newlines.\n"
-	}
-	return lead +
-		"do NOT reuse --parent values from previous turns in this session.\n\n" +
-		"Write the body file first (## Comment Formatting, #4182).\n\n" +
-		gatedReplyPost(post) +
-		"Keep the `&&` so cleanup runs only on success.\n\n" +
-		"Do NOT write literal `\\n` escapes to simulate line breaks.\n"
+func BuildTopLevelCommentReplyInstructions(issueID string, _ bool) string {
+	return IssueCompletionInstructions + fmt.Sprintf("Completion posts a new top-level comment on issue %s.\n", issueID)
 }
 
-// BuildTopLevelCommentReplyInstructions formats a top-level reply command for
-// runs triggered by an internal platform signal (such as a top-level delegated
-// failure recovery outbox row) whose result must land as a new top-level
-// comment rather than nesting under the hidden signal comment (MUL-10854).
-func BuildTopLevelCommentReplyInstructions(issueID string, squadLeader bool) string {
-	if issueID == "" {
+func BuildWakeupReplyInstructions(issueID, deliveryCommentID string) string {
+	if deliveryCommentID == "" {
+		return BuildTopLevelCommentReplyInstructions(issueID, false)
+	}
+	return IssueCompletionInstructions + fmt.Sprintf("Completion replies on issue %s under the original comment %s. This is a wakeup, not a new comment trigger.\n", issueID, deliveryCommentID)
+}
+
+// ThreadReplyTarget is one root-thread group a coalesced run must answer.
+// ThreadID labels the conversation (its root comment id); ParentID is the exact
+// `--parent` the agent must pass so its reply lands inside that thread.
+type ThreadReplyTarget struct {
+	ThreadID string
+	ParentID string
+}
+
+// BuildMultiThreadCommentReplyInstructions keeps explicit fan-out as an exception
+// to automatic delivery: the backend suppresses completion after an agent comment.
+func BuildMultiThreadCommentReplyInstructions(issueID string, targets []ThreadReplyTarget, squadLeader bool) string {
+	if issueID == "" || len(targets) < 2 {
 		return ""
 	}
-	lead := "Post your reply as a new top-level comment — do NOT pass `--parent` from previous turns in this session.\n\n"
+	var lines string
+	for i, tgt := range targets {
+		lines += fmt.Sprintf("%d. thread %s → reply with `--parent %s`\n", i+1, tgt.ThreadID, tgt.ParentID)
+	}
+	quiet := ""
 	if squadLeader {
-		lead = "Unless your outcome is `no_action`, post your reply as a new top-level comment — do NOT pass `--parent` from previous turns in this session.\n\n"
+		quiet = "If your outcome is `no_action`, skip this ENTIRE fan-out block: post no replies, leave the final response empty, and record `multica squad activity` as your leader rules direct. Otherwise, "
 	}
-	post := fmt.Sprintf("multica issue comment add %s --content-file ./reply.md --output table", issueID)
-	if runtimeGOOS == "windows" {
-		return lead +
-			"Write the body file first — never pipe via `--content-stdin` (PowerShell drops non-ASCII; full rules: ## Comment Formatting above). Use the variant for the shell your command tool runs:\n\n" +
-			gatedReplyPost(post) +
-			"Do NOT drop the exit-code check or the `&&`: a bare cleanup after a failed post reports success and deletes the body.\n\n" +
-			"Do NOT write literal `\\n` escapes to simulate line breaks; the file preserves real newlines.\n"
-	}
-	return lead +
-		"Write the body file first (## Comment Formatting, #4182).\n\n" +
-		gatedReplyPost(post) +
-		"Keep the `&&` so cleanup runs only on success.\n\n" +
-		"Do NOT write literal `\\n` escapes to simulate line breaks.\n"
+	return fmt.Sprintf("This run coalesced comments from %d DISTINCT threads. %sPost ONE reply per thread, OLDEST thread first, using deliberate comments on issue %s with these exact targets; never reuse a `--parent` from an earlier turn:\n%s\nThis is an exception to automatic final-answer delivery. Do not merge separate threads or post twice in one thread. Leave the final response empty after these replies; do not add an acknowledgement.\n",
+		len(targets), quiet, issueID, lines)
 }
 
-// BuildWakeupReplyInstructions is the delivery step of an issue wakeup run
-// whose rule was created from a comment (#8467 / #8807): the result goes back
-// to that original thread. It used to be a hand-written bash one-liner in
-// prompt.go, which PowerShell 5.1 cannot parse (MUL-10271).
-func BuildWakeupReplyInstructions(issueID, deliveryCommentID string) string {
-	post := fmt.Sprintf("multica issue comment add %s --parent %s --content-file ./reply.md --output table", issueID, deliveryCommentID)
-	if runtimeGOOS == "windows" {
-		return "Post your result in the original delivery thread — this is not a new comment trigger. Write the body file first — never pipe via `--content-stdin` (PowerShell drops non-ASCII; full rules: ## Comment Formatting above). Use the variant for the shell your command tool runs:\n\n" +
-			gatedReplyPost(post) +
-			"Do NOT drop the exit-code check or the `&&`: a bare cleanup after a failed post reports success and deletes the body.\n"
-	}
-	return "Post your result in the original delivery thread — this is not a new comment trigger:\n\n" + gatedReplyPost(post)
-}
-
-// gatedReplyPost renders the command block that posts ./reply.md with post.
-// Shared by issue comment replies, doc discussion replies and wakeup
-// deliveries so the shell variants cannot drift apart. Never hand-write the
-// command elsewhere; TestNoHandWrittenReplyPost enforces it.
+// gatedReplyPost renders the command block for doc discussion replies.
 //
 // Cleanup is GATED on the post succeeding, never a separate statement.
 // Agents hand the whole snippet to one shell call, and an unconditional
@@ -301,71 +254,4 @@ func BuildDocCommentReplyInstructions(docID, threadID string) string {
 			"Do NOT drop the exit-code check or the `&&`: a bare cleanup after a failed post reports success and deletes the body.\n"
 	}
 	return "Write the reply to a UTF-8 file in your working directory, then post it:\n\n" + gatedReplyPost(post)
-}
-
-// ThreadReplyTarget is one root-thread group a coalesced run must answer.
-// ThreadID labels the conversation (its root comment id); ParentID is the exact
-// `--parent` the agent must pass so its reply lands inside that thread.
-type ThreadReplyTarget struct {
-	ThreadID string
-	ParentID string
-}
-
-// BuildMultiThreadCommentReplyInstructions is the reply fan-out block for a run
-// whose coalesced comments span MORE THAN ONE root thread (MUL-4348). It
-// supplies the per-thread reply plan paired with the brief's multi-thread
-// output rule (`writeWorkflowIssue` / `writeOutput`, MUL-9092): three unrelated
-// questions raised in three separate threads must land as three in-thread
-// answers, not one merged blob posted under a single thread (or as a stray root
-// comment).
-//
-// The grouping is computed server-side, so same-thread follow-ups never reach
-// here — they collapse to a single target upstream and take the ordinary
-// single-parent path. That is why the agent is told, unconditionally, to post
-// exactly one reply per listed thread and never more than one reply in the same
-// thread: the "multiple @mentions in one thread" case is already consolidated
-// before this instruction is emitted, so a per-thread fan-out cannot split it.
-//
-// The block carries only what is multi-thread-SPECIFIC: the fan-out
-// announcement and anti-merge constraint, the posting order, the per-thread
-// `--parent` targets, and the one mechanical delta (a DISTINCT body file per
-// thread).
-// The posting mechanism itself — body file → `--content-file` → cleanup, the
-// inline/`--content-stdin` bans, the `\n`-escape rule, and the OS-specific
-// cleanup command — lives once in the brief's `## Comment Formatting`; this
-// block used to restate all of it plus two example command pairs, triple-
-// writing the same cookbook for ~1KB extra per multi-thread turn (MUL-5825).
-// Dropping the embedded commands also removes the only OS-dependent text, so
-// the block no longer branches on runtimeGOOS: `## Comment Formatting` keeps
-// the OS split.
-//
-// Returns "" for fewer than two targets; callers keep the single-parent path.
-func BuildMultiThreadCommentReplyInstructions(issueID string, targets []ThreadReplyTarget, squadLeader bool) string {
-	if issueID == "" || len(targets) < 2 {
-		return ""
-	}
-
-	targetLines := ""
-	for i, tgt := range targets {
-		targetLines += fmt.Sprintf("%d. thread %s → reply with `--parent %s`\n", i+1, tgt.ThreadID, tgt.ParentID)
-	}
-
-	// Same carve-out as the single-thread cookbook (MUL-5442 #6493 review):
-	// the leader's no_action exit must not be contradicted by this later
-	// imperative, and the scope sentence must govern the ENTIRE fan-out
-	// block — every obligation below (the per-thread reply count and
-	// anti-merge constraint, the posting order, the per-thread file rule)
-	// sits under the "Otherwise" — not just the first verb. Ordinary agents
-	// keep the unconditional form byte-for-byte.
-	lead := "This run coalesced comments from %d DISTINCT threads. Post ONE reply per thread"
-	if squadLeader {
-		lead = "This run coalesced comments from %d DISTINCT threads. **If your outcome is `no_action`, skip this ENTIRE fan-out block — post no replies at all and exit via `multica squad activity` as your leader rules direct; everything below applies only otherwise.** Otherwise, post ONE reply per thread"
-	}
-	return fmt.Sprintf(
-		lead+" — %d in total. Do NOT merge separate threads into one comment or post twice in the same thread, except the one corrected-mention follow-up `## Output` allows.\n\n"+
-			"Reply targets, in posting order — OLDEST thread first, the newest (triggering) thread LAST. Use the exact `--parent` for each; never reuse a `--parent` from an earlier turn:\n"+
-			"%s\n"+
-			"Write and post each reply exactly as `## Comment Formatting` above directs, with ONE multi-thread delta: use a DISTINCT body file per thread (./reply-1.md, ./reply-2.md, …) so one reply's content can never leak into another's.\n",
-		len(targets), len(targets), targetLines,
-	)
 }

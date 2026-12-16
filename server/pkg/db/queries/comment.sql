@@ -645,13 +645,14 @@ WHERE id = @id
   AND workspace_id = @workspace_id
 RETURNING *;
 
--- name: HasAgentCommentedSince :one
+-- name: HasAgentReplyForTask :one
 SELECT EXISTS (
     SELECT 1 FROM comment
     WHERE issue_id = @issue_id
       AND author_type = 'agent'
       AND author_id = @author_id
-      AND created_at >= @since
+      AND type = 'comment'
+      AND (source_task_id = @source_task_id OR (source_task_id IS NULL AND created_at >= @since))
       AND deleted_at IS NULL
 ) AS commented;
 

@@ -15,6 +15,19 @@ function comment(id: string, overrides: Partial<TimelineEntry> = {}): TimelineEn
 }
 
 describe("groupCommentRuns", () => {
+  it("keeps the answered SoP card in its original thread after consuming the command", () => {
+    const root = comment("root");
+    const question = comment("question", { parent_id: root.id, actor_type: "agent", source_task_id: "run" });
+    const command = comment("answer", { parent_id: question.id });
+    const run = task("run", { kind: "remote_sop", status: "completed", delivered_comment_ids: [command.id] });
+    for (const timeline of [[root, question, command], [root, question]]) {
+      const view = buildCommentRunView([run], timeline);
+      expect(view.timeline).toEqual(timeline);
+      expect(view.runs.size).toBe(0);
+      expect(view.standaloneRuns).toEqual([]);
+    }
+  });
+
   it("links earlier agent comments to their transcript under the projected thread", () => {
     const run = task("run", { trigger_comment_id: "input", status: "failed" });
     const output = { actor_type: "agent", source_task_id: run.id } as const;

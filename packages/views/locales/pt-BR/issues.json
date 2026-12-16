@@ -2302,5 +2302,17 @@
     "project_updated": "Projeto atualizado",
     "issue_moved": "Tarefa movida",
     "issue_updated": "Tarefa atualizada"
+  },
+  "sop": {
+    "waiting": "Aguardando",
+    "failed": "Falha",
+    "submit": "Enviar",
+    "answered": "Respondido",
+    "submitting": "Enviando…",
+    "not_queued": "Não foi possível enviar a resposta. Confira o agente atribuído e suas permissões e tente novamente.",
+    "submitted": "Enviado. Aguardando a confirmação do fluxo de trabalho.",
+    "source_thread": "Conversa de origem",
+    "loading_context": "Carregando conversa de origem…",
+    "context_unavailable": "Conversa de origem indisponível. Abra o link de origem."
   }
 }

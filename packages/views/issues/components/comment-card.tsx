@@ -36,7 +36,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { useLocale, useTimeAgo } from "../../i18n";
 import { StorageLimitNotice } from "../../billing/storage-limit-notice";
-import { ContentEditor, type ContentEditorRef, ReadonlyContent, useFileDropZone, FileDropOverlay, Attachment as AttachmentRenderer, AttachmentDownloadProvider, useUploadGate, useComposerSubmit } from "../../editor";
+import { ContentEditor, type ContentEditorRef, useFileDropZone, FileDropOverlay, Attachment as AttachmentRenderer, AttachmentDownloadProvider, useUploadGate, useComposerSubmit } from "../../editor";
 import { useCommentUploads } from "./use-comment-uploads";
 import { FileUploadButton } from "@multica/ui/components/common/file-upload-button";
 import { api, dispatchReasonCode, errorCode } from "@multica/core/api";
@@ -74,6 +74,7 @@ import { VersionBadge } from "./deliverables/version-badge";
 import { useRunCommentMotion } from "./use-run-comment-motion";
 import { WakeupSourceChip } from "./wakeup-source-chip";
 import { CommentMcpBadge } from "./comment-mcp-badge";
+import { SOPCommentContent, SOPRawToggle } from "./sop-comment-content";
 
 const commentActionClassName =
   "text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/50";
@@ -952,6 +953,7 @@ function CommentRow({
   // Right-click on the comment opens its ⋯ menu at the cursor; links, images
   // and selected text inside it keep their own menu.
   const rowMenu = useRowMenu();
+  const [rawContent, setRawContent] = useState(false);
   const [reactionOpen, setReactionOpen] = useState(false);
   const afterClose = useAfterMenuClose();
   const menuGroups = useCommentMenuGroups({
@@ -1074,6 +1076,7 @@ function CommentRow({
               }
             />
           )}
+          {!edit.editing && <SOPRawToggle entry={entry} pressed={rawContent} onClick={() => setRawContent(!rawContent)} className={commentActionClassName} />}
           {!edit.editing && <QuickEmojiPicker
             onSelect={(emoji) => onToggleReaction(entry.id, emoji)}
             ariaLabel={t(($) => $.comment.add_reaction)}
@@ -1214,7 +1217,7 @@ function CommentRow({
             <div tabIndex={currentUserId ? 0 : undefined} role="group"
               aria-label={t(($) => $.reply.annotations.source_label, { name: entry.actor_name || getActorName(entry.actor_type, entry.actor_id) })}
               data-comment-content={entry.id} data-find-unit={entry.id} className="text-body leading-relaxed text-foreground">
-              <ReadonlyContent content={entry.content ?? ""} attachments={entry.attachments} />
+              <SOPCommentContent issueId={issueId} entry={entry} currentUserId={currentUserId} raw={rawContent} />
             </div>
           </CollapsibleCommentBody>
           <AttachmentList attachments={entry.attachments} content={entry.content} className="mt-1.5 pl-12 pr-4 max-md:pl-3 max-md:pr-3" />
@@ -1464,6 +1467,7 @@ function CommentCardImpl({
   const canDeleteEntry = !receipts.some(isSupplementInFlight) && (isOwn || canModerate);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rowMenu = useRowMenu();
+  const [rawContent, setRawContent] = useState(false);
   const [reactionOpen, setReactionOpen] = useState(false);
   const afterClose = useAfterMenuClose();
   const replyBoxRef = useRef<ReplyInputHandle>(null);
@@ -1797,6 +1801,7 @@ function CommentCardImpl({
                       }
                     />
                   )}
+                  {!edit.editing && <SOPRawToggle entry={entry} pressed={rawContent} onClick={() => setRawContent(!rawContent)} className={commentActionClassName} />}
                   {!edit.editing && <QuickEmojiPicker
                     onSelect={(emoji) => onToggleReaction(entry.id, emoji)}
                     ariaLabel={t(($) => $.comment.add_reaction)}
@@ -1963,7 +1968,7 @@ function CommentCardImpl({
                   <div tabIndex={currentUserId ? 0 : undefined} role="group"
                     aria-label={t(($) => $.reply.annotations.source_label, { name: entry.actor_name || getActorName(entry.actor_type, entry.actor_id) })}
                     data-comment-content={entry.id} data-find-unit={entry.id} className="text-body leading-relaxed text-foreground">
-                    <ReadonlyContent content={entry.content ?? ""} attachments={entry.attachments} />
+                    <SOPCommentContent issueId={issueId} entry={entry} currentUserId={currentUserId} raw={rawContent} />
                   </div>
                 </CollapsibleCommentBody>
                 <AttachmentList attachments={entry.attachments} content={entry.content} className="mt-1.5 pl-8 max-md:pl-0" />

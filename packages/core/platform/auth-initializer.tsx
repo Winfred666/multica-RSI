@@ -263,9 +263,6 @@ export function AuthInitializer({
       settled = true;
       window.removeEventListener("online", retryNow);
       if (retryTimer !== undefined) clearTimeout(retryTimer);
-      // One teardown for every dead session, whether it died at boot or
-      // under a running shell. The api client's 401 hook has normally run
-      // this already by the time we get here; the action is idempotent.
       useAuthStore.getState().sessionExpired(reason);
     };
 
@@ -285,6 +282,7 @@ export function AuthInitializer({
     const warmWorkspaces = () => {
       void qc.fetchQuery(workspaceListOptions()).catch((err: unknown) => {
         if (cancelled) return;
+        if (err instanceof ApiError && err.sessionRejection) return;
         if (err instanceof ApiError && err.status === 401) {
           rejectSession();
           return;
@@ -322,6 +320,15 @@ export function AuthInitializer({
         warmWorkspaces();
       } catch (err) {
         if (cancelled) return;
+        if (err instanceof ApiError && err.sessionRejection) {
+          if (err.sessionRejection === "stale") {
+            retryAfterFlight = true;
+          } else {
+            settled = true;
+            window.removeEventListener("online", retryNow);
+          }
+          return;
+        }
         if (err instanceof ApiError && err.status === 401) {
           rejectSession();
           return;

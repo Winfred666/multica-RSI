@@ -78,7 +78,9 @@ export function buildCommentRunView(
   // Quick create owns the issue's creation, not a turn inside the issue. The
   // backend links that task to the issue after success so it remains available
   // in Execution history, but it must not become an unanchored Activity block.
-  const inlineTasks = tasks.filter((task) => task.kind !== "quick_create");
+  // A remote SoP edits an existing question. Its command is consumed on
+  // success, so projecting that edit under the command would hide the card.
+  const inlineTasks = tasks.filter((task) => task.kind !== "quick_create" && task.kind !== "remote_sop");
   const comments = new Map(timeline.filter((entry) => entry.type === "comment").map((entry) => [entry.id, entry]));
   const supplementalByTask = new Map<string, string[]>();
   const steersByTask = new Map<string, DeliveredSteer[]>();

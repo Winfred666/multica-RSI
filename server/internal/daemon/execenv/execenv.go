@@ -136,13 +136,15 @@ type PrepareParams struct {
 
 // TaskContextForEnv is the subset of task context used for writing context files.
 type TaskContextForEnv struct {
+	TaskID           string
+	WorkspaceID      string
 	IssueID          string
 	TriggerCommentID string // comment that triggered this task (empty for on_assign)
 	TriggerThreadID  string // root comment ID for the triggering thread; falls back to TriggerCommentID when empty
 	// CommentReplyTargets is set for a comment run that coalesced comments
 	// spanning MORE THAN ONE root thread (MUL-4348). When it has >=2 entries the
 	// workflow's reply step fans out — one reply per thread — instead of the
-	// single --parent=trigger cookbook, keeping this persistent brief in sync
+	// single completion reply, keeping this persistent brief in sync
 	// with the per-turn prompt so a cross-thread run cannot get one source
 	// telling it "one comment" and the other "one per thread". Same-thread
 	// follow-ups collapse to a single group upstream, so this stays empty and
@@ -194,8 +196,7 @@ type TaskContextForEnv struct {
 	// resumes across the change, and the brief is the prompt-cache prefix
 	// (MUL-5377). The agent-facing verdict is emitted by the per-turn chat
 	// prompt (daemon.buildChatPrompt) instead, and
-	// TestBriefByteIdenticalAcrossRunsForEveryKind is what keeps this field out
-	// of the brief.
+	// startup templates should omit this field to keep the prefix stable.
 	ChatChannelDeliversFiles bool
 	// DocsEnabled is whether the server serves Docs, from the claim. Current
 	// servers always say true; older ones gated Docs behind a flag. The brief
@@ -211,19 +212,10 @@ type TaskContextForEnv struct {
 	AutopilotTriggerPayload string
 	QuickCreatePrompt       string // non-empty for quick-create tasks
 	IsSquadLeader           bool   // true when THIS TASK runs the agent in the squad-leader role (may exit silently on no_action); derived from the claim's is_leader_task / squad_id, never sniffed from instructions text (MUL-5811)
-	// WorkspaceContext is the workspace-level system prompt (workspace.context
-	// in the DB). Rendered into the brief as `## Workspace Context` when
-	// non-empty so every agent in the workspace sees the same shared context,
-	// regardless of issue / chat / autopilot / quick-create.
+	// WorkspaceContext is a complete startup template or plain instructions added to the default brief.
 	WorkspaceContext string
-	// IssueStatuses is the workspace's active CUSTOM status catalog from the
-	// claim payload (MUL-6460), in catalog order. Rendered into the brief's
-	// status-command line so agents can see and use statuses beyond the seven
-	// built-ins. Like WorkspaceContext, this is durable workspace configuration,
-	// not per-turn state: it may legitimately change brief bytes when an admin
-	// edits the catalog between runs of a resumed session, exactly as a
-	// Workspace Context edit does. Empty — including on old servers that never
-	// send the field — renders the built-in-only line byte-identical to before.
+	// IssueStatuses is the active custom status catalog supplied by the claim,
+	// in catalog order. Startup templates decide how to display it.
 	IssueStatuses []IssueStatusForEnv
 	// IssueStatusesOmitted is the count of active custom statuses the server's
 	// cap dropped from IssueStatuses, so the brief can disclose truncation
@@ -706,11 +698,6 @@ func Prepare(params PrepareParams, logger *slog.Logger) (*Environment, error) {
 	// .agent_context/skills/ fallback was never read (issue #5242). See
 	// hermes_home.go.
 	//
-	// Note this is a local contract, not an observable product behaviour: the
-	// server appends the platform's built-in skills to every agent's skill set
-	// (service.LoadAgentSkillBundles), so a claimed task's AgentSkills is never
-	// empty and the skill-less branch is effectively unreachable in production.
-	// Emptying an agent's own skill list is NOT a way to opt out of the overlay.
 	if params.Provider == "hermes" && len(params.Task.AgentSkills) > 0 {
 		hermesHome := filepath.Join(envRoot, "hermes-home")
 		sessions, err := prepareHermesHomeTracked(hermesHome, params.HermesSourceHome, params.HermesSourceMustExist, params.Task.AgentSkills, params.HermesEnv, params.HermesMemoryStore, params.HermesSessionStore, logger, env.SkillDirectories)

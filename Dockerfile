@@ -7,6 +7,7 @@ WORKDIR /src
 
 # Cache dependencies
 COPY server/go.mod server/go.sum ./server/
+COPY harness/ ./harness/
 RUN cd server && go mod download
 
 # Copy server source
@@ -36,7 +37,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # --- Runtime stage ---
 FROM alpine:3.24
 
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata python3
 
 WORKDIR /app
 

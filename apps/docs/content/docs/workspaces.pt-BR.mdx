@@ -14,9 +14,11 @@ Um espaço de trabalho é o limite de nível mais alto do Multica. Membros, tare
 | **Trabalho** | Tarefas, projetos, comentários, anexos, histórico de execuções |
 | **Equipe** | Membros, funções, convites |
 | **Agentes** | Configuração de agentes, skills, runtimes, automações |
-| **Configurações compartilhadas** | Contexto, etiquetas, [propriedades personalizadas](/issues#custom-properties), integrações |
+| **Configurações compartilhadas** | Prompt do sistema, etiquetas, [propriedades personalizadas](/issues#custom-properties), integrações |
 
-O **Contexto** é fornecido a todos os agentes do espaço de trabalho — é o lugar certo para o histórico da equipe, convenções de produto e requisitos de longo prazo. Requisitos pontuais de uma execução pertencem à tarefa correspondente.
+**Prompt do sistema**
+
+O texto simples complementa o prompt padrão dos agentes. Um modelo Go válido substitui esse prompt. Proprietários e administradores podem importar o kit inicial em **Pacotes do espaço de trabalho**. Novos agentes recebem as habilidades do sistema. Adicione-as manualmente aos agentes existentes.
 
 ## Criar um espaço de trabalho [#create-a-workspace]
 
@@ -30,7 +32,7 @@ Quem cria o espaço de trabalho se torna automaticamente um `owner` (Proprietár
 
 ## Alterar configurações
 
-`owner` (Proprietário) e `admin` (Administrador) podem alterar nome, ícone, descrição, contexto e prefixo de tarefas; `member` (Membro) só pode visualizá-los.
+`owner` (Proprietário) e `admin` (Administrador) podem alterar nome, ícone, descrição, prompt do sistema e prefixo de tarefas; `member` (Membro) só pode visualizá-los.
 
 ![Configurações do espaço de trabalho: nome, contexto, slug, prefixo de tarefas e zona de perigo](/images/docs/workspace-settings.webp)
 

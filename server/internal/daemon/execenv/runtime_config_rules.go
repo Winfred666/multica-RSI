@@ -44,6 +44,20 @@ const (
 	AntigravityRuleFilesGitExcludePattern = "**/" + antigravityRuleFilePrefix + "*.md"
 )
 
+type briefSegmentKind int
+
+const (
+	briefSegmentRules briefSegmentKind = iota
+	briefSegmentIdentity
+	briefSegmentContext
+	briefSegmentReference
+)
+
+type briefSegment struct {
+	kind briefSegmentKind
+	text string
+}
+
 // antigravityRuleDescriptions is what agy shows for each file. It is the only
 // text left when the shared rules budget replaces a file with its path, so it
 // tells the model to read the file.

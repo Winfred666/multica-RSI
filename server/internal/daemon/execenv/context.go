@@ -948,6 +948,11 @@ func sanitizeSkillName(name string) string {
 	return s
 }
 
+// WriteTaskSkills installs claimed skills into a private directory for a CLI run.
+func WriteTaskSkills(dir string, skills []SkillContextForEnv) error {
+	return writeSkillFiles(dir, skills, nil)
+}
+
 // writeSkillFiles writes skill directories into the given parent directory.
 // Each skill gets its own subdirectory containing SKILL.md and supporting
 // files. manifest, when non-nil, is populated with every newly-created

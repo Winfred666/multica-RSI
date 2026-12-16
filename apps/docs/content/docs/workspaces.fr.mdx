@@ -14,9 +14,11 @@ Un espace de travail est la frontière de plus haut niveau de Multica. Les membr
 | **Travail** | Tâches, projets, commentaires, pièces jointes, historique des exécutions |
 | **Équipe** | Membres, rôles, invitations |
 | **Agents** | Configuration des agents, skills, runtimes, automatisations |
-| **Paramètres partagés** | Contexte, étiquettes, [propriétés personnalisées](/issues#propriétés-personnalisées), intégrations |
+| **Paramètres partagés** | Instructions système, étiquettes, [propriétés personnalisées](/issues#propriétés-personnalisées), intégrations |
 
-Le **Contexte** est fourni à chaque agent de l'espace de travail — c'est l'endroit où placer les informations générales sur l'équipe, les conventions produit et les exigences durables. Les exigences ponctuelles d'une exécution ont leur place dans la tâche correspondante.
+**Instructions système**
+
+Le texte simple complète les instructions par défaut des agents. Un modèle Go valide les remplace. Les propriétaires et les administrateurs peuvent importer le kit initial dans **Paquets de l’espace de travail**. Les nouveaux agents héritent des compétences système. Ajoutez-les manuellement aux agents existants.
 
 ## Créer un espace de travail
 
@@ -30,7 +32,7 @@ Le créateur devient automatiquement `owner`.
 
 ## Modifier les paramètres
 
-`owner` et `admin` peuvent modifier le nom, le logo, la description, le contexte et le préfixe des tâches ; `member` peut seulement les consulter.
+`owner` et `admin` peuvent modifier le nom, le logo, la description, le instructions système et le préfixe des tâches ; `member` peut seulement les consulter.
 
 ![Paramètres de l'espace de travail : nom, contexte, identifiant d'URL, préfixe des tâches et zone de danger](/images/docs/workspace-settings.webp)
 

@@ -70,7 +70,7 @@ func TestSquadAssignedLeaderCanWrapUpOnCommentTurn(t *testing.T) {
 		// leader bullet must point the same way as the briefing's grant —
 		// in_review is reached on the confirming turn, not on dispatch.
 		"dispatching members is not delivery",
-		"a dispatch turn leaves the parent `in_progress`",
+		"A dispatch turn leaves the parent `in_progress`",
 		"where you confirm the overall goal is met",
 	} {
 		if !strings.Contains(brief, want) {

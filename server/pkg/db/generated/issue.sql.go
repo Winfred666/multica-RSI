@@ -1353,24 +1353,25 @@ SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
        i.revision, i.duplicate_of_issue_id
 FROM issue i
 WHERE i.workspace_id = $1
-  AND ($4::text IS NULL OR i.status = $4)
-  AND ($5::text IS NULL OR i.priority = $5)
-  AND ($6::uuid IS NULL OR i.assignee_id = $6)
-  AND ($7::uuid[] IS NULL OR i.assignee_id = ANY($7::uuid[]))
-  AND ($8::uuid IS NULL OR i.creator_id = $8)
-  AND ($9::uuid IS NULL OR (i.creator_type = 'member' AND i.creator_id = $9) OR i.requester_user_id = $9)
-  AND ($10::uuid IS NULL OR i.project_id = $10)
+  AND ($4::uuid[] IS NULL OR i.id = ANY($4::uuid[]))
+  AND ($5::text IS NULL OR i.status = $5)
+  AND ($6::text IS NULL OR i.priority = $6)
+  AND ($7::uuid IS NULL OR i.assignee_id = $7)
+  AND ($8::uuid[] IS NULL OR i.assignee_id = ANY($8::uuid[]))
+  AND ($9::uuid IS NULL OR i.creator_id = $9)
+  AND ($10::uuid IS NULL OR (i.creator_type = 'member' AND i.creator_id = $10) OR i.requester_user_id = $10)
+  AND ($11::uuid IS NULL OR i.project_id = $11)
   -- MUL-8472: private projects the caller cannot see.
-  AND ($11::uuid[] IS NULL OR NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($11::uuid[])))
-  AND ($12::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
-  AND ($13::jsonb IS NULL OR i.metadata @> $13::jsonb)
+  AND ($12::uuid[] IS NULL OR NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($12::uuid[])))
+  AND ($13::bool IS NULL OR (i.start_date IS NOT NULL OR i.due_date IS NOT NULL))
+  AND ($14::jsonb IS NULL OR i.metadata @> $14::jsonb)
   AND (
-    $14::uuid IS NULL
+    $15::uuid IS NULL
     -- (1) assignee is an agent owned by the user
     OR (i.assignee_type = 'agent' AND i.assignee_id IN (
           SELECT a.id FROM agent a
            WHERE a.workspace_id = $1
-             AND a.owner_id     = $14::uuid
+             AND a.owner_id     = $15::uuid
     ))
     -- (2) assignee is a squad whose canonical leader is an agent owned by the
     -- user. We read squad.leader_id directly rather than relying on a
@@ -1382,7 +1383,7 @@ WHERE i.workspace_id = $1
             JOIN agent a ON a.id = s.leader_id
            WHERE s.workspace_id = $1
              AND a.workspace_id = $1
-             AND a.owner_id     = $14::uuid
+             AND a.owner_id     = $15::uuid
     ))
   )
 ORDER BY i.position ASC, i.created_at DESC
@@ -1393,6 +1394,7 @@ type ListIssuesParams struct {
 	WorkspaceID      pgtype.UUID   `json:"workspace_id"`
 	Limit            int32         `json:"limit"`
 	Offset           int32         `json:"offset"`
+	Ids              []pgtype.UUID `json:"ids"`
 	Status           pgtype.Text   `json:"status"`
 	Priority         pgtype.Text   `json:"priority"`
 	AssigneeID       pgtype.UUID   `json:"assignee_id"`
@@ -1445,6 +1447,7 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListI
 		arg.WorkspaceID,
 		arg.Limit,
 		arg.Offset,
+		arg.Ids,
 		arg.Status,
 		arg.Priority,
 		arg.AssigneeID,

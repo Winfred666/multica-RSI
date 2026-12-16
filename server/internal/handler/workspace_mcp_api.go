@@ -191,18 +191,14 @@ func (h *Handler) CreateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	config, configSealed, err := h.sealWorkspaceMcpServerConfig(idUUID, append([]byte(nil), req.Config...))
-	if err != nil {
+	params := db.CreateWorkspaceMcpServerParams{
+		WorkspaceID: idUUID, Name: name, CreatedBy: parseUUID(requestUserID(r)),
+	}
+	if err := h.sealWorkspaceMcpCreateParams(&params, req.Config); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create the MCP server")
 		return
 	}
-	server, err := qtx.CreateWorkspaceMcpServer(r.Context(), db.CreateWorkspaceMcpServerParams{
-		WorkspaceID:  idUUID,
-		Name:         name,
-		Config:       config,
-		CreatedBy:    parseUUID(requestUserID(r)),
-		ConfigSealed: configSealed,
-	})
+	server, err := qtx.CreateWorkspaceMcpServer(r.Context(), params)
 	if err != nil {
 		if isUniqueViolation(err) {
 			writeError(w, http.StatusConflict, "an MCP server with this name already exists in the workspace")
@@ -257,13 +253,10 @@ func (h *Handler) UpdateWorkspaceMcpServer(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		config, configSealed, err := h.sealWorkspaceMcpServerConfig(idUUID, append([]byte(nil), req.Config...))
-		if err != nil {
+		if err := h.sealWorkspaceMcpUpdateParams(&params, req.Config); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to update the MCP server")
 			return
 		}
-		params.SetConfig = pgtype.Bool{Bool: true, Valid: true}
-		params.Config, params.ConfigSealed = config, configSealed
 	}
 
 	server, err := h.Queries.UpdateWorkspaceMcpServer(r.Context(), params)

@@ -439,7 +439,7 @@ foreach ($case in $composeCases) {
             Fail-Test "[$($case.Label)] expected the error to contain: $text"
         }
     }
-    if ($result.Probes.Count -gt 0 -or $result.Output -match "Pulling official Multica images") {
+    if ($result.Probes.Count -gt 0 -or $result.Output -match "Pulling Multica-RSI images") {
         Write-Host $result.Output
         Fail-Test "[$($case.Label)] installer pulled or started the stack despite an unusable Docker Compose"
     }

@@ -2207,5 +2207,17 @@
     "project_updated": "프로젝트가 업데이트되었습니다",
     "issue_moved": "이슈가 이동되었습니다",
     "issue_updated": "이슈가 업데이트되었습니다"
+  },
+  "sop": {
+    "waiting": "대기 중",
+    "failed": "실패",
+    "submit": "제출",
+    "answered": "응답 완료",
+    "submitting": "제출 중…",
+    "not_queued": "답변을 대기열에 추가할 수 없습니다. 담당 에이전트와 접근 권한을 확인한 후 다시 시도하세요.",
+    "submitted": "제출했습니다. 워크플로 확인을 기다리는 중입니다.",
+    "source_thread": "원본 스레드",
+    "loading_context": "원본 스레드 불러오는 중…",
+    "context_unavailable": "원본 스레드를 사용할 수 없습니다. 원본 링크를 여세요."
   }
 }

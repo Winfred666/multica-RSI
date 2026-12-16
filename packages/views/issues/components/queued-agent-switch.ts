@@ -40,7 +40,8 @@ export function canSwitchQueuedTask(task: AgentTask): boolean {
     !task.autopilot_run_id &&
     !task.doc_id &&
     !task.wakeup_id &&
-    task.kind !== "quick_create"
+    task.kind !== "quick_create" &&
+    task.kind !== "remote_sop"
   );
 }
 

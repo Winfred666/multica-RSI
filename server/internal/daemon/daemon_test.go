@@ -548,9 +548,11 @@ func TestTaskMulticaEnvironmentIncludesPrivateConfigRoot(t *testing.T) {
 		workspacesRoot = "/daemon/multica_workspaces_staging"
 	)
 	task := Task{
-		ID:          "task-test",
-		AgentID:     "agent-test",
-		WorkspaceID: "workspace-test",
+		ID:               "task-test",
+		AgentID:          "agent-test",
+		WorkspaceID:      "workspace-test",
+		IssueID:          "issue-test",
+		TriggerCommentID: "trigger-test",
 	}
 	env := taskMulticaEnvironment(task, "codex", "agent-name", fakeToken, taskRoot, workspacesRoot, "https://task.example", 19514, 3, "/task/tmp")
 
@@ -564,6 +566,8 @@ func TestTaskMulticaEnvironmentIncludesPrivateConfigRoot(t *testing.T) {
 		"MULTICA_AGENT_NAME":           "agent-name",
 		"MULTICA_AGENT_ID":             "agent-test",
 		"MULTICA_TASK_ID":              "task-test",
+		"MULTICA_ISSUE_ID":             "issue-test",
+		"MULTICA_COMMENT_ID":           "trigger-test",
 		"MULTICA_TASK_SLOT":            "3",
 		"TMPDIR":                       "/task/tmp",
 		"TMP":                          "/task/tmp",
@@ -1281,21 +1285,15 @@ func TestBuildPromptCommentTriggered(t *testing.T) {
 		Agent:                 &AgentData{Name: "Test"},
 	}, "claude")
 
-	// Prompt should contain the comment content, the trigger comment id, and
-	// the full reply command with --parent. Re-emitting --parent on every turn
-	// is what prevents resumed sessions from reusing the previous turn's
-	// --parent UUID.
+	// Resumed sessions must receive the current completion target.
 	for _, want := range []string{
 		issueID,
 		commentContent,
 		"Focus on the comment below",
 		commentID,
-		"multica issue comment add " + issueID + " --parent " + commentID,
-		"do NOT reuse --parent values from previous turns",
-		// MUL-5442 (2026-08-06): with the generic no-reply rule retired,
-		// the reply command is framed as a plain imperative again — the
-		// squad leader's `no_action` block states its own exception.
-		"Post your reply as a comment",
+		"under trigger comment " + commentID,
+		"not a target from a previous turn",
+		"Answer naturally in your final response",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q\n---\n%s", want, prompt)
@@ -1378,7 +1376,7 @@ func TestBuildPromptCommentTriggeredByMember(t *testing.T) {
 	if strings.Contains(prompt, "MUST respond") {
 		t.Fatalf("prompt should not contain unconditional \"MUST respond\" language\n---\n%s", prompt)
 	}
-	if !strings.Contains(prompt, "Post your reply as a comment") {
+	if !strings.Contains(prompt, "Answer naturally in your final response") {
 		t.Fatalf("prompt should carry the imperative reply command\n---\n%s", prompt)
 	}
 }
@@ -7028,7 +7026,7 @@ func TestBuildPromptSquadLeaderReplyCommandCarvesOutNoAction(t *testing.T) {
 		},
 	}, "claude")
 
-	if !strings.Contains(prompt, "Unless your outcome is `no_action`, post your reply as a comment") {
+	if !strings.Contains(prompt, "If an explicit quiet/no_action rule applies, leave the final response empty") {
 		t.Fatalf("leader prompt missing the carve-out reply imperative\n---\n%s", prompt)
 	}
 	if strings.Contains(prompt, "Post your reply as a comment") {
@@ -7067,22 +7065,11 @@ func TestBuildPromptSquadLeaderMultiThreadCarvesOutNoAction(t *testing.T) {
 	if scope < 0 {
 		t.Fatalf("leader multi-thread prompt missing the whole-block scope sentence\n---\n%s", prompt)
 	}
-	// Obligation strings track the converged fan-out block (MUL-5825, MUL-11245).
-	// Pin ledger: "Post the replies in the order listed below" → the order rule
-	// merged into the targets header ("OLDEST thread first"); "For EACH
-	// thread above" → the embedded cookbook collapsed to the
-	// `## Comment Formatting` pointer plus the per-thread file delta
-	// ("DISTINCT body file per thread"); "multiple replies are required and
-	// correct" → dropped with the retired "post exactly one comment per run"
-	// override, replaced here by the per-thread count and anti-merge constraint.
-	// The assertion shape is unchanged: every obligation must sit AFTER the
-	// no_action scope sentence.
+	// Every fan-out obligation must follow the quiet exception.
 	for _, obligation := range []string{
-		"post ONE reply per thread — 2 in total.",
-		"Do NOT merge separate threads into one comment or post twice in the same thread",
-		"except the one corrected-mention follow-up `## Output` allows",
+		"Post ONE reply per thread",
 		"OLDEST thread first",
-		"DISTINCT body file per thread",
+		"Leave the final response empty",
 	} {
 		idx := strings.Index(prompt, obligation)
 		if idx < 0 {
@@ -7090,15 +7077,6 @@ func TestBuildPromptSquadLeaderMultiThreadCarvesOutNoAction(t *testing.T) {
 		}
 		if idx < scope {
 			t.Fatalf("obligation %q precedes the no_action scope sentence — it escapes the carve-out\n---\n%s", obligation, prompt)
-		}
-	}
-	for _, retired := range []string{
-		"OVERRIDES",
-		"post exactly one comment per run",
-		"multiple replies are required and correct",
-	} {
-		if strings.Contains(prompt, retired) {
-			t.Fatalf("leader multi-thread prompt leaked retired override text %q\n---\n%s", retired, prompt)
 		}
 	}
 	if strings.Contains(prompt, ". Post ONE reply per thread") {
@@ -7109,17 +7087,8 @@ func TestBuildPromptSquadLeaderMultiThreadCarvesOutNoAction(t *testing.T) {
 	ordinaryTask.IsLeaderTask = false
 	ordinaryTask.Agent = &AgentData{Name: "Reg", Instructions: "You are a regular agent."}
 	ordinary := BuildPrompt(ordinaryTask, "claude")
-	if !strings.Contains(ordinary, ". Post ONE reply per thread — 2 in total.") {
+	if !strings.Contains(ordinary, ". Post ONE reply per thread") {
 		t.Fatalf("ordinary multi-thread prompt missing the unconditional imperative\n---\n%s", ordinary)
-	}
-	for _, retired := range []string{
-		"OVERRIDES",
-		"post exactly one comment per run",
-		"multiple replies are required and correct",
-	} {
-		if strings.Contains(ordinary, retired) {
-			t.Fatalf("ordinary multi-thread prompt leaked retired override text %q\n---\n%s", retired, ordinary)
-		}
 	}
 	if strings.Contains(ordinary, "Unless your outcome is") || strings.Contains(ordinary, "skip this ENTIRE fan-out block") {
 		t.Fatalf("ordinary multi-thread prompt leaked the leader carve-out\n---\n%s", ordinary)

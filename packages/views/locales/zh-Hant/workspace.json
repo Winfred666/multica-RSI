@@ -26,5 +26,30 @@
     "description": "該工作區不存在，或你沒有訪問權限。",
     "go_to_workspaces": "前往我的工作區",
     "sign_in_different": "使用其他帳號登入"
+  },
+  "package": {
+    "import_action": "匯入工作區",
+    "export_action": "匯出工作區",
+    "projects": "專案",
+    "issues": "任務",
+    "agents": "智慧體",
+    "agents_hint": "複製的智慧體尚未啟用，需要在新的執行環境機器上完成設定。",
+    "skills": "skill",
+    "system_skills": "系統 skill",
+    "normal_skills": "一般 skill",
+    "mcps": "MCP",
+    "plugins": "外掛",
+    "system_prompt": "系統提示詞",
+    "replaces_existing": "取代現有項",
+    "default_source": "預設使用啟動套件，上傳工作區套件即可取代。",
+    "file": "工作區套件（.json）",
+    "loading": "載入中…",
+    "failed": "無法載入工作區套件。",
+    "invalid": "工作區套件無效。",
+    "imported": "工作區套件已匯入。",
+    "importing": "匯入中…",
+    "unselect_all": "取消全選",
+    "mcps_hint": "請在目標工作區設定同名的共用 MCP 伺服器。憑證不會匯出。",
+    "startup_warning": "只安裝選取的 skill 和指示。"
   }
 }

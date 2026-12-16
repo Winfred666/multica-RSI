@@ -2302,5 +2302,17 @@
     "project_updated": "Project updated",
     "issue_moved": "Issue moved",
     "issue_updated": "Issue updated"
+  },
+  "sop": {
+    "waiting": "Waiting",
+    "failed": "Failed",
+    "submit": "Submit",
+    "answered": "Answered",
+    "submitting": "Submitting...",
+    "not_queued": "The answer could not be queued. Check the assigned agent and your access, then try again.",
+    "submitted": "Submitted. Waiting for workflow confirmation.",
+    "source_thread": "Source thread",
+    "loading_context": "Loading source thread...",
+    "context_unavailable": "Source thread unavailable. Open the source link."
   }
 }

@@ -14,13 +14,7 @@ Multica CLI は、ローカルのランタイムを接続する役割と、タ�
 <Tab value="macOS / Linux">
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash
-```
-
-Homebrew がインストールされていれば、次のコマンドでもインストールできます:
-
-```bash
-brew install multica-ai/tap/multica
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash
 ```
 
 </Tab>
@@ -29,7 +23,7 @@ brew install multica-ai/tap/multica
 PowerShell で実行します:
 
 ```powershell
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 ```
 
 </Tab>
@@ -105,6 +99,21 @@ multica workspace switch <slug>
 ```bash
 multica workspace member invite teammate@example.com
 multica workspace member invite admin@example.com --role admin
+```
+
+## 手順と人による判断 [#sop]
+
+Python 3 と RSI CLI で[手順を作成](https://github.com/Winfred666/multica-RSI/blob/main/docs/SOP_SHOWCASE.md)します。判断を求める質問にはタスクのスレッドで回答できます。
+
+`ISSUE_ID` にワークスペース内のテスト用タスクの ID を設定してください。
+
+```bash
+multica sop docs
+multica sop dev init .agents/skills/first-run --minimal
+multica sop dev validate .agents/skills/first-run
+multica sop run first-run --issue "$ISSUE_ID"
+multica sop run first-run finish --issue "$ISSUE_ID"
+multica workspace package --default --output json
 ```
 
 ## よく使うタスク操作

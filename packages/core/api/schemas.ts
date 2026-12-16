@@ -4958,6 +4958,7 @@ export const SkillFileSchema = z.object({
 // `files`: those belong on the detail endpoint. Defaulting them here used
 // to invent empty bodies on every list row (GH #2174).
 export const SkillSummarySchema = z.object({
+  is_system_skill: z.boolean().optional(),
   id: z.string(),
   workspace_id: z.string(),
   name: z.string(),
@@ -5601,6 +5602,39 @@ export const EMPTY_TEAM_APP_IMPACT: TeamAppImpact = {
   active_autopilots: 0,
   pending_requests: 0,
 };
+
+const PackageItemSchema = z.object({ id: z.string(), name: z.string(), key: z.string().optional(), is_system_skill: z.boolean().optional() }).passthrough();
+const packageItems = z.array(PackageItemSchema).nullish().transform((items) => items ?? []);
+export const WorkspacePackageSchema = z.object({
+  schema_version: z.literal(1),
+  projects: z.array(z.object({ id: z.string(), title: z.string() }).passthrough()).nullish().transform((items) => items ?? []),
+  issues: z.array(z.object({ id: z.string(), title: z.string() }).passthrough()).nullish().transform((items) => items ?? []),
+  agents: packageItems, skills: packageItems, mcps: packageItems, plugins: packageItems,
+  system_prompt: z.string().nullable().optional(),
+}).passthrough();
+export const WorkspacePackageCountsSchema = z.object({
+  projects: z.number().int().nonnegative(), issues: z.number().int().nonnegative(),
+  agents: z.number().int().nonnegative(), skills: z.number().int().nonnegative(),
+  mcps: z.number().int().nonnegative(), plugins: z.number().int().nonnegative(), system_prompt: z.boolean(),
+});
+export const WorkspacePackageInventorySchema = z.object({
+  counts: WorkspacePackageCountsSchema,
+  items: packageItems,
+});
+export type WorkspacePackage = z.infer<typeof WorkspacePackageSchema>;
+export type WorkspacePackageCounts = z.infer<typeof WorkspacePackageCountsSchema>;
+export type WorkspacePackageInventory = z.infer<typeof WorkspacePackageInventorySchema>;
+export type WorkspacePackageItem = z.infer<typeof PackageItemSchema>;
+export type WorkspacePackageCategory = "projects" | "issues" | "agents" | "skills" | "mcps" | "plugins";
+export interface WorkspacePackageSelection {
+  projects: string[];
+  issues: string[];
+  agents: string[];
+  skills: string[];
+  mcps: string[];
+  plugins: string[];
+  system_prompt: boolean;
+}
 
 // Only `pinned_at` is new here; every other field keeps its pre-schema
 // leniency so one odd workspace can never empty the whole switcher.

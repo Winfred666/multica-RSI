@@ -84,8 +84,8 @@ if [ "$mode" = "build" ]; then
   echo "Built images locally via docker-compose.selfhost.build.yml."
   echo "Local tags: multica-backend:dev and multica-web:dev."
 else
-  echo "Images: ${MULTICA_BACKEND_IMAGE:-ghcr.io/multica-ai/multica-backend}:${MULTICA_IMAGE_TAG:-latest}"
-  echo "        ${MULTICA_WEB_IMAGE:-ghcr.io/multica-ai/multica-web}:${MULTICA_IMAGE_TAG:-latest}"
+  echo "Images: ${MULTICA_BACKEND_IMAGE:-ghcr.io/winfred666/multica-backend}:${MULTICA_IMAGE_TAG:-latest}"
+  echo "        ${MULTICA_WEB_IMAGE:-ghcr.io/winfred666/multica-web}:${MULTICA_IMAGE_TAG:-latest}"
 fi
 case ",${COMPOSE_PROFILES:-}," in
   *,collab,*) echo "Live doc co-editing: on (collab service)" ;;

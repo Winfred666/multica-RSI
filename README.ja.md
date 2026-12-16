@@ -13,22 +13,22 @@ Multica は、チームがすでに使っている Antigravity、Claude Code、C
 1 つの共有ボードにつなぎます。タスクを割り当て、定期チェックをバックグラウンドで動かし、すべての差分をチームで
 レビュー。自分のマシンでもクラウドでも動き、ソース公開・セルフホスト可能、ベンダーロックインはありません。
 
-[![CI](https://github.com/multica-ai/multica/actions/workflows/ci.yml/badge.svg)](https://github.com/multica-ai/multica/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/multica-ai/multica?style=flat)](https://github.com/multica-ai/multica/releases)
-[![GitHub stars](https://img.shields.io/github/stars/multica-ai/multica?style=flat)](https://github.com/multica-ai/multica/stargazers)
+[![CI](https://github.com/Winfred666/multica-RSI/actions/workflows/ci.yml/badge.svg)](https://github.com/Winfred666/multica-RSI/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Winfred666/multica-RSI?style=flat)](https://github.com/Winfred666/multica-RSI/releases)
+[![GitHub stars](https://img.shields.io/github/stars/Winfred666/multica-RSI?style=flat)](https://github.com/Winfred666/multica-RSI/stargazers)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/W8gYBn226t)
 
 <p align="center">
-  <a href="https://www.star-history.com/multica-ai/multica">
+  <a href="https://www.star-history.com/Winfred666/multica-RSI">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank&amp;theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank" />
-      <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank" />
+      <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank" />
     </picture>
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending&amp;theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending" />
-      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending" />
+      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending" />
     </picture>
   </a>
 </p>
@@ -38,6 +38,10 @@ Multica は、チームがすでに使っている Antigravity、Claude Code、C
 **[English](README.md) | [简体中文](README.zh.md) | 日本語 | [Português (Brasil)](README.pt-BR.md)**
 
 </div>
+
+**Multica-RSI** は [Multica](https://github.com/multica-ai/multica) をベースにしています。[人の判断を待つ SoP を実行する](docs/SOP_SHOWCASE.md)ほか、タスクのスレッドに直接返信できます。ワークスペース設定でシステムプロンプトを編集し、[スターターキットをインポート](docs/engineering/workspace-packages.md)できます。未リリースの変更を試すには `make build` を実行し、`server/bin/multica` と同じリビジョンのウェブ版を使用してください。
+
+[LINUX DO](https://linux.do/) コミュニティの支援に感謝します。
 
 <p align="center">
   <img src="apps/docs/public/images/docs/workspace-overview.webp" alt="エージェントと人間のチームメイトが、列をまたいで仕事を動かしている Multica のボード" width="100%">
@@ -168,14 +172,14 @@ Multica はそれらを呼び出して動かしますが、CLI 自体は同梱�
 <br/>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash -s -- --with-server
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash -s -- --with-server
 multica setup self-host
 ```
 
 Windows では、`$env:MULTICA_MODE="with-server"` を設定してから、PowerShell インストーラーを実行してください。
-`irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex`
+`irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex`
 
-GHCR から公式イメージを取得するため、Docker が必要です。詳しくは[セルフホストガイド](SELF_HOSTING.md)を
+GHCR からMultica-RSI のイメージを取得するため、Docker が必要です。詳しくは[セルフホストガイド](SELF_HOSTING.md)を
 ご覧ください。指定した GHCR タグがまだ公開されていない場合は、
 リポジトリのチェックアウトから `make selfhost-build` でビルドしてください。
 
