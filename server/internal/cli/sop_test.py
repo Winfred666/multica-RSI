@@ -69,6 +69,7 @@ else:
                     'SOP_TEST_METADATA': str(self.metadata), 'PATH': str(binary) + os.pathsep + os.environ['PATH'],
                     'PYTHONDONTWRITEBYTECODE': '1'}
         self.env.pop('MULTICA_TOKEN', None)
+        self.env.pop('MULTICA_CLI_PATH', None)
         self.env.pop('MULTICA_COMMENT_ID', None)
 
     def skill_name(self):
@@ -87,6 +88,16 @@ else:
                                 cwd=cwd or self.root, env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0 if valid else 1, result.stderr + result.stdout)
         return json.loads(result.stdout) if json_output else result.stdout.strip()
+
+    def test_callbacks_use_the_invoking_cli_after_path_changes(self):
+        shadow = self.root / 'bin' / 'multica'
+        current = shadow.rename(self.root / 'current cli')
+        self.env['MULTICA_CLI_PATH'] = str(current)
+        shadow.write_text(f'#!{sys.executable}\nraise SystemExit("stale CLI on PATH")\n')
+        shadow.chmod(0o755)
+        shutil.copy2(DEVKIT / 'minimal.py', self.package / 'controller.py')
+        self.assertEqual(self.run_sop()['status'], 'ready')
+        self.assertEqual(self.run_sop('finish')['status'], 'FINISHED')
 
     def test_explicit_issue_without_task_context(self):
         self.env.pop('MULTICA_ISSUE_ID')

@@ -63,6 +63,7 @@ func TestRunSOPUsesEmbeddedEngine(t *testing.T) {
 		"controller.py": `import json, os, sys
 from sop import State, Workflow
 assert not sys.dont_write_bytecode
+assert os.environ["MULTICA_CLI_PATH"] == os.environ["EXPECTED_SOP_CLI"]
 print(json.dumps(sys.argv[sys.argv.index('--') + 1:]))
 print(os.getcwd())
 print(__file__)
@@ -76,11 +77,17 @@ raise SystemExit(7)
 			t.Fatal(err)
 		}
 	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EXPECTED_SOP_CLI", binary)
+	t.Setenv("MULTICA_CLI_PATH", "old-cli")
 	t.Setenv("PYTHONDONTWRITEBYTECODE", "")
 	t.Setenv("MULTICA_ISSUE_ID", "fixture")
 	t.Setenv("MULTICA_WORKSPACE_ID", "fixture")
 	var out, stderr bytes.Buffer
-	err := RunSOP(context.Background(), SOP{"inspect", skill}, state, work,
+	err = RunSOP(context.Background(), SOP{"inspect", skill}, state, work,
 		[]string{"inspect", "--help", "two words", "", "$(literal)", "--", "-x"}, os.Environ(), nil, &out, &stderr)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 7 {
