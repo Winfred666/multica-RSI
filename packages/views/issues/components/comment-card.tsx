@@ -99,7 +99,8 @@ import { VersionBadge } from "./deliverables/version-badge";
 import { useRunCommentMotion } from "./use-run-comment-motion";
 import { WakeupSourceChip } from "./wakeup-source-chip";
 import { CommentMcpBadge } from "./comment-mcp-badge";
-import { CommentBodyContent, commentVisibleText, isOpenQuestion } from "./agent-question-card";
+import { SOPCommentContent, SOPRawToggle } from "./sop-comment-content";
+import { commentVisibleText, isOpenQuestion } from "./agent-question-card";
 import { QuestionAnnotationsProvider } from "./question-annotations";
 import { CommentReplyActions } from "./comment-reply-actions";
 import { getSecretScanningExtension } from "../../extensions";
@@ -1170,6 +1171,7 @@ function CommentRowImpl({
   // Right-click on the comment opens its ⋯ menu at the cursor; links, images
   // and selected text inside it keep their own menu.
   const rowMenu = useRowMenu();
+  const [rawContent, setRawContent] = useState(false);
   const [reactionOpen, setReactionOpen] = useState(false);
   const afterClose = useAfterMenuClose();
   const menuGroups = useCommentMenuGroups({
@@ -1292,6 +1294,7 @@ function CommentRowImpl({
               }
             />
           )}
+          {!editing && <SOPRawToggle entry={entry} pressed={rawContent} onClick={() => setRawContent(!rawContent)} className={commentActionClassName} />}
           {!editing && <QuickEmojiPicker
             onSelect={(emoji) => onToggleReaction(entry.id, emoji)}
             ariaLabel={t(($) => $.comment.add_reaction)}
@@ -1359,7 +1362,7 @@ function CommentRowImpl({
             <div tabIndex={currentUserId ? 0 : undefined} role="group"
               aria-label={t(($) => $.reply.annotations.source_label, { name: entry.actor_name || getActorName(entry.actor_type, entry.actor_id) })}
               data-comment-content={entry.id} data-find-unit={entry.id} className="text-body leading-relaxed text-foreground">
-              <CommentBodyContent issueId={issueId} entry={entry} />
+              <SOPCommentContent issueId={issueId} entry={entry} currentUserId={currentUserId} raw={rawContent} />
             </div>
           </CollapsibleCommentBody>
           <AttachmentList attachments={entry.attachments} content={commentVisibleText(entry)} className={cn("mt-1.5", REPLY_BODY_INSET)} />
@@ -1671,6 +1674,7 @@ function CommentCardImpl({
   const canDeleteEntry = !receipts.some(isSupplementInFlight) && (isOwn || canModerate);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const rowMenu = useRowMenu();
+  const [rawContent, setRawContent] = useState(false);
   const [reactionOpen, setReactionOpen] = useState(false);
   const afterClose = useAfterMenuClose();
   const replyBoxRef = useRef<ReplyInputHandle>(null);
@@ -2122,6 +2126,7 @@ function CommentCardImpl({
                       }
                     />
                   )}
+                  {!editing && <SOPRawToggle entry={entry} pressed={rawContent} onClick={() => setRawContent(!rawContent)} className={commentActionClassName} />}
                   {!editing && <QuickEmojiPicker
                     onSelect={(emoji) => onToggleReaction(entry.id, emoji)}
                     ariaLabel={t(($) => $.comment.add_reaction)}
@@ -2217,7 +2222,7 @@ function CommentCardImpl({
                   <div tabIndex={currentUserId ? 0 : undefined} role="group"
                     aria-label={t(($) => $.reply.annotations.source_label, { name: entry.actor_name || getActorName(entry.actor_type, entry.actor_id) })}
                     data-comment-content={entry.id} data-find-unit={entry.id} className="text-body leading-relaxed text-foreground">
-                    <CommentBodyContent issueId={issueId} entry={entry} />
+                    <SOPCommentContent issueId={issueId} entry={entry} currentUserId={currentUserId} raw={rawContent} />
                   </div>
                 </CollapsibleCommentBody>
                 <AttachmentList attachments={entry.attachments} content={commentVisibleText(entry)} className={cn("mt-1.5", ROOT_BODY_INDENT)} />

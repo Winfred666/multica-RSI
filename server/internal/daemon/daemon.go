@@ -229,6 +229,8 @@ func taskMulticaEnvironment(task Task, provider, agentName, token, configRoot, w
 		"MULTICA_AGENT_NAME":   agentName,
 		"MULTICA_AGENT_ID":     task.AgentID,
 		"MULTICA_TASK_ID":      task.ID,
+		"MULTICA_ISSUE_ID":     task.IssueID,
+		"MULTICA_COMMENT_ID":   task.TriggerCommentID,
 		"MULTICA_TASK_SLOT":    strconv.Itoa(slot),
 		"TMPDIR":               tempDir,
 		"TMP":                  tempDir,
@@ -6057,21 +6059,11 @@ func (d *Daemon) tryBeginServerUpdate(ctx context.Context) serverUpdateAcquireRe
 	}
 }
 
-// runUpdate executes the brew-or-download upgrade against targetVersion and
-// returns the human-readable output (always populated, even on failure when
-// brew gives us a useful diagnostic). The caller is responsible for the
+// runUpdate downloads the requested targetVersion. The caller is responsible for the
 // `updating` CAS guard and for reporting status back to the server / triggering
 // the restart — extracted so the server-triggered path (handleUpdate) and the
 // auto-update poller (autoUpdateLoop) share the exact same execution body.
 func (d *Daemon) runUpdate(targetVersion string) (string, error) {
-	if cli.IsBrewInstall() {
-		d.logger.Info("updating CLI via Homebrew...")
-		out, err := cli.UpdateViaBrew()
-		if err != nil {
-			return out, fmt.Errorf("brew upgrade failed: %w", err)
-		}
-		return out, nil
-	}
 	d.logger.Info("updating CLI via direct download...", "target_version", targetVersion)
 	out, err := cli.UpdateViaDownload(targetVersion)
 	if err != nil {
@@ -6502,12 +6494,12 @@ func (d *Daemon) runBatchPoller(pollerCtx, parentCtx context.Context, sem chan i
 			releaseSlots(slots[dispatched:])
 		}
 
-		// If we filled every slot, more work may be queued — loop immediately.
-		// Otherwise wait for the next wakeup / poll interval. A connection that
+		// A partial batch can leave runnable work; drain until a claim is empty.
+		// Then wait for the next wakeup / poll interval. A connection that
 		// negotiated WS RPC receives task-available pushes, so this poll is only
 		// a missed-event safety net and can run less often. Claim errors retain
 		// the configured fallback cadence above.
-		if dispatched > 0 && dispatched == len(slots) {
+		if dispatched > 0 {
 			continue
 		}
 		if err := sleepWithContextOrWakeup(pollerCtx, d.taskClaimPollInterval(claimResult), wakeup); err != nil {
@@ -7127,7 +7119,12 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 		terminalSummaryPhase = "cancelled"
 	}
 
-	d.reportTaskResult(ctx, task.ID, result, taskLog)
+	if err := d.reportTaskResult(finalCtx, task.ID, result, taskLog); err == nil && task.Kind == protocol.TaskKindRemoteSOP && result.Status == "completed" {
+		// Finish the task before consuming its trigger, so deletion cannot cancel it.
+		if err := d.cleanRemoteSOPAnswer(finalCtx, task); err != nil {
+			d.reportRemoteSOPError(finalCtx, task, "", err)
+		}
+	}
 
 	// Write GC metadata after the task finishes so the periodic GC loop
 	// can look up the parent record (issue / chat session / autopilot run /
@@ -7570,7 +7567,7 @@ func (d *Daemon) acquireLocalDirectoryLockIfNeeded(ctx context.Context, task Tas
 // the agent may have built a real session before getting stuck, and we want
 // the next chat turn to resume there rather than start over and "forget"
 // the conversation.
-func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result TaskResult, taskLog *slog.Logger) {
+func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result TaskResult, taskLog *slog.Logger) error {
 	switch result.Status {
 	case "completed":
 		taskLog.Info("task completed", "status", result.Status)
@@ -7586,13 +7583,14 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 			retiredSessionID:      result.RetiredSessionID,
 		})
 		if err == nil {
-			return
+			return nil
 		}
 		// The original completion is already durable. Never overwrite it with a
 		// synthetic failure: a temporary auth/config skew can make a 4xx recover
 		// after restart just as a transport outage can make a 5xx recover, and the
 		// user's successful output must remain authoritative in both cases.
 		taskLog.Error("complete task callback not acknowledged; durable report remains queued", "error", err)
+		return err
 	default:
 		failureReason := result.FailureReason
 		if failureReason == "" {
@@ -7632,8 +7630,10 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 			retiredSessionID:      result.RetiredSessionID,
 		}); err != nil {
 			taskLog.Error("report failed task failed", "error", err)
+			return err
 		}
 	}
+	return nil
 }
 
 // reportTerminalTask is the only path that sends complete/fail callbacks. It
@@ -9522,6 +9522,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if task.WorkspaceID == "" {
 		return TaskResult{}, fmt.Errorf("refusing to spawn agent: task has no workspace_id (task_id=%s)", task.ID)
 	}
+	if task.Kind == protocol.TaskKindRemoteSOP {
+		return d.executeRemoteSOP(ctx, task)
+	}
 
 	prepareTimeout := d.effectiveTaskPrepareTimeout()
 	prepareCtx, cancelPrepare := context.WithTimeoutCause(ctx, prepareTimeout, errTaskPrepareTimeout)
@@ -9642,6 +9645,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// execution-time context (instructions, skills, workspace/project context,
 	// repos, connected apps) so filing stays fast and faithful (MUL-11485).
 	taskCtx := execenv.TaskContextForEnv{
+		TaskID:              task.ID,
+		WorkspaceID:         task.WorkspaceID,
 		IssueID:             task.IssueID,
 		TriggerCommentID:    task.TriggerCommentID,
 		TriggerThreadID:     task.TriggerThreadID,
@@ -10718,15 +10723,11 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		gateCodexResumeToRolloutPresence(&task, &taskCtx, provider, env.CodexHome, taskLog)
 	}
 
-	// Build the runtime brief and inject it into the provider-specific
-	// instruction file when supported.
+	// Render the workspace startup template into the provider's context file.
 	runtimeBrief, err := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
 	runtimeBriefWritten := err == nil
 	if err != nil {
-		if execenv.RuntimeBriefInRuleFiles(provider) {
-			return TaskResult{}, fmt.Errorf("write runtime brief rule files: %w", err)
-		}
-		d.logger.Warn("execenv: inject runtime config failed (non-fatal)", "error", err)
+		return TaskResult{}, fmt.Errorf("prepare workspace startup prompt: %w", err)
 	}
 	if env.LocalWorktree != nil {
 		if err := env.LocalWorktree.ProtectRuntimeConfig(provider); err != nil {
@@ -11552,7 +11553,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		taskCtx.PriorSessionResumed = false
 		runtimeBriefWritten = false
 		freshBrief, briefErr := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
-		if briefErr != nil && execenv.RuntimeBriefInRuleFiles(provider) {
+		if briefErr != nil {
 			return TaskResult{}, fmt.Errorf("rewrite runtime brief rule files for fresh retry: %w", briefErr)
 		}
 		if briefErr != nil {

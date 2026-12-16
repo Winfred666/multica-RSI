@@ -2219,6 +2219,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// steered by the content it works on.
 					r.With(handler.RequireHumanActor).Put("/", h.UpdateWorkspace)
 					r.With(handler.RequireHumanActor).Patch("/", h.UpdateWorkspace)
+					r.Group(func(r chi.Router) {
+						r.Use(handler.RequireHumanActor)
+						r.Get("/package", h.WorkspacePackageContents)
+						r.Get("/package/default", h.DefaultWorkspacePackage)
+						r.Post("/export", h.ExportWorkspacePackage)
+						r.Post("/import/inspect", h.InspectWorkspacePackage)
+						r.Post("/import", h.ImportWorkspacePackage)
+					})
 					// Who belongs to the workspace, and with what role, is decided by a
 					// human: an agent run would otherwise manage members with its
 					// runtime owner's authority.

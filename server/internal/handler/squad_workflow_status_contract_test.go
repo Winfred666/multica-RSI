@@ -75,7 +75,7 @@ func TestOwningLeaderInWorkflowMovesOnlyByWorkflowCommands(t *testing.T) {
 			"do it even when no comment asked you to",
 			// Dispatch is not delivery, in workflow terms, in both halves.
 			"The parent stays at its current step while members work",
-			"a dispatch turn leaves the parent at its current step",
+			"A dispatch turn leaves the parent at its current step",
 		} {
 			if !strings.Contains(combined, want) {
 				t.Errorf("%s: workflow leader instructions missing %q", provider, want)
@@ -102,7 +102,7 @@ func TestOwningLeaderInStatusMapMovesByTheMap(t *testing.T) {
 			"move it to the status the map gives for that step's finished work",
 			"do it even when no comment asked you to",
 			"The parent stays at its current step while members work",
-			"dispatching members is not delivery — move the parent on only on a later turn",
+			"Move the parent only after confirming the step is complete",
 		} {
 			if !strings.Contains(combined, want) {
 				t.Errorf("%s: status-map leader instructions missing %q", provider, want)

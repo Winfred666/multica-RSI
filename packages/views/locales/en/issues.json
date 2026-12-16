@@ -2429,5 +2429,17 @@
     "banner_unavailable": "{{name}} is paused in {{status}} (runtime unavailable)",
     "banner_move_and_start": "Move to Todo & start",
     "banner_move_to_todo": "Move to Todo"
+  },
+  "sop": {
+    "waiting": "Waiting",
+    "failed": "Failed",
+    "submit": "Submit",
+    "answered": "Answered",
+    "submitting": "Submitting...",
+    "not_queued": "The answer could not be queued. Check the assigned agent and your access, then try again.",
+    "submitted": "Submitted. Waiting for workflow confirmation.",
+    "source_thread": "Source thread",
+    "loading_context": "Loading source thread...",
+    "context_unavailable": "Source thread unavailable. Open the source link."
   }
 }

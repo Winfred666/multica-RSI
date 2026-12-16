@@ -321,3 +321,47 @@ UPDATE member
 SET pinned_at = CASE WHEN @pinned::bool THEN COALESCE(pinned_at, now()) ELSE NULL END
 WHERE workspace_id = @workspace_id AND user_id = @user_id
 RETURNING pinned_at;
+
+-- name: GetWorkspacePackageCounts :one
+-- Counts for the transfer checklist. Never load content to render it.
+SELECT
+    (SELECT count(*) FROM project p WHERE p.workspace_id = w.id
+        AND p.archived_at IS NULL
+        AND (sqlc.narg('hidden_project_ids')::uuid[] IS NULL OR p.id <> ALL(sqlc.narg('hidden_project_ids')::uuid[])))::bigint AS projects,
+    (SELECT count(*) FROM issue i WHERE i.workspace_id = w.id
+        AND (sqlc.narg('hidden_project_ids')::uuid[] IS NULL OR i.project_id IS NULL OR i.project_id <> ALL(sqlc.narg('hidden_project_ids')::uuid[])))::bigint AS issues,
+    (SELECT count(*) FROM agent a WHERE a.workspace_id = w.id AND a.kind = 'user' AND a.archived_at IS NULL)::bigint AS agents,
+    (SELECT count(*) FROM skill s WHERE s.workspace_id = w.id)::bigint AS skills,
+    (SELECT count(*) FROM workspace_mcp_server m WHERE m.workspace_id = w.id)::bigint AS mcps,
+    (SELECT count(*) FROM plugin_installation pi WHERE pi.workspace_id = w.id)::bigint AS plugins,
+    (w.context IS NOT NULL)::boolean AS system_prompt
+FROM workspace w WHERE w.id = sqlc.arg('workspace_id');
+
+-- name: ListWorkspacePackageSummaries :many
+-- Bounded resource summaries; never load package bodies.
+SELECT resources.id, resources.name, resources.is_system_skill, resources.key FROM (
+    SELECT p.id, p.title AS name, false AS is_system_skill, ''::text AS key FROM project p
+    WHERE p.workspace_id = sqlc.arg('workspace_id')
+        AND p.archived_at IS NULL
+        AND (sqlc.narg('hidden_project_ids')::uuid[] IS NULL OR p.id <> ALL(sqlc.narg('hidden_project_ids')::uuid[]))
+        AND sqlc.arg('category')::text = 'projects'
+    UNION ALL
+    SELECT i.id, i.title AS name, false AS is_system_skill, ''::text AS key FROM issue i
+    WHERE i.workspace_id = sqlc.arg('workspace_id')
+        AND (sqlc.narg('hidden_project_ids')::uuid[] IS NULL OR i.project_id IS NULL OR i.project_id <> ALL(sqlc.narg('hidden_project_ids')::uuid[]))
+        AND sqlc.arg('category')::text = 'issues'
+    UNION ALL
+    SELECT s.id, s.name, s.is_system_skill, ''::text AS key FROM skill s
+    WHERE s.workspace_id = sqlc.arg('workspace_id') AND sqlc.arg('category')::text = 'skills'
+    UNION ALL
+    SELECT a.id, a.name, false AS is_system_skill, ''::text AS key FROM agent a
+    WHERE a.workspace_id = sqlc.arg('workspace_id') AND sqlc.arg('category')::text = 'agents' AND a.kind = 'user' AND a.archived_at IS NULL
+    UNION ALL
+    SELECT m.id, m.name, false AS is_system_skill, ''::text AS key FROM workspace_mcp_server m
+    WHERE m.workspace_id = sqlc.arg('workspace_id') AND sqlc.arg('category')::text = 'mcps'
+    UNION ALL
+    SELECT pi.id, pi.manifest->>'name' AS name, false AS is_system_skill, pi.plugin_key AS key FROM plugin_installation pi
+    WHERE pi.workspace_id = sqlc.arg('workspace_id') AND sqlc.arg('category')::text = 'plugins'
+) AS resources
+ORDER BY resources.name, resources.id
+LIMIT sqlc.arg('limit') OFFSET sqlc.arg('offset');

@@ -208,6 +208,48 @@ func (q *Queries) ListProjectResources(ctx context.Context, projectID pgtype.UUI
 	return items, nil
 }
 
+const listProjectResourcesForProjects = `-- name: ListProjectResourcesForProjects :many
+SELECT id, project_id, workspace_id, resource_type, resource_ref, label, position, created_at, created_by FROM project_resource
+WHERE workspace_id = $1
+  AND project_id = ANY($2::uuid[])
+ORDER BY project_id, position ASC, created_at ASC
+`
+
+type ListProjectResourcesForProjectsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	ProjectIds  []pgtype.UUID `json:"project_ids"`
+}
+
+func (q *Queries) ListProjectResourcesForProjects(ctx context.Context, arg ListProjectResourcesForProjectsParams) ([]ProjectResource, error) {
+	rows, err := q.db.Query(ctx, listProjectResourcesForProjects, arg.WorkspaceID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProjectResource{}
+	for rows.Next() {
+		var i ProjectResource
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.WorkspaceID,
+			&i.ResourceType,
+			&i.ResourceRef,
+			&i.Label,
+			&i.Position,
+			&i.CreatedAt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectResourcesInWorkspace = `-- name: ListProjectResourcesInWorkspace :many
 SELECT id, project_id, workspace_id, resource_type, resource_ref, label, position, created_at, created_by FROM project_resource
 WHERE project_id = $1 AND workspace_id = $2

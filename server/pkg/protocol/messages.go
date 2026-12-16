@@ -2,6 +2,9 @@ package protocol
 
 import "encoding/json"
 
+// TaskKindRemoteSOP identifies a command handled by the daemon's local SoP engine.
+const TaskKindRemoteSOP = "remote_sop"
+
 const (
 	DaemonCapabilitySkillBundlesV1      = "skill-bundles-v1"
 	DaemonCapabilityCoalescedCommentsV1 = "coalesced-comments-v1"

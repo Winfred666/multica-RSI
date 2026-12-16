@@ -79,6 +79,11 @@ VALUES ($1, $2, $3, $4, $5);
 SELECT * FROM plugin_package_file
 WHERE version_id = $1 AND path = $2;
 
+-- name: ListPluginPackageFilePaths :many
+SELECT path, sha256 FROM plugin_package_file
+WHERE version_id = $1
+ORDER BY path ASC;
+
 -- name: DeletePluginPackageFilesByPackage :exec
 DELETE FROM plugin_package_file
 WHERE version_id IN (SELECT id FROM plugin_package_version WHERE package_id = $1);

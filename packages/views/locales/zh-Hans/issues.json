@@ -2321,5 +2321,17 @@
     "banner_unavailable": "{{name}} 在 {{status}} 中处于待命状态（当前无可用运行时）",
     "banner_move_and_start": "移至待办并开始",
     "banner_move_to_todo": "移至待办"
+  },
+  "sop": {
+    "waiting": "等待回答",
+    "failed": "失败",
+    "submit": "提交",
+    "answered": "已回答",
+    "submitting": "提交中...",
+    "not_queued": "回答未能加入队列。请检查负责的智能体和你的访问权限，然后重试。",
+    "submitted": "已提交，等待工作流确认。",
+    "source_thread": "来源讨论串",
+    "loading_context": "正在加载来源讨论串...",
+    "context_unavailable": "来源讨论串不可用。请打开来源链接。"
   }
 }

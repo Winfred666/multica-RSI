@@ -50,7 +50,8 @@
     "source_clawhub": "De ClawHub",
     "source_skills_sh": "De Skills.sh",
     "source_github": "De GitHub",
-    "restricted_tooltip": "Solo pueden verla miembros concretos"
+    "restricted_tooltip": "Solo pueden verla miembros concretos",
+    "system_skill": "Sistema"
   },
   "actions": {
     "row_menu": "Acciones",

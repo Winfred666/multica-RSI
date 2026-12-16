@@ -44,32 +44,16 @@ const (
 	// missing first model token and a stalled response stream. The generic
 	// AgentIdleWatchdog remains the global enable/disable switch.
 	DefaultOpenCodeIdleWatchdog = 10 * time.Minute
-	// DefaultAgentIdleWatchdog is the per-task safety net that force-stops a
-	// run when the backend has emitted no message for this long AND its
-	// message queue is empty. Backends like Claude Code can hang indefinitely
-	// on a stuck child process (e.g. `docker ps` against a frozen dockerd),
-	// in which case `cmd.Wait()` never returns. With no wall-clock cap
-	// (DefaultAgentTimeout = 0) such a run would otherwise sit at "running"
-	// forever, so this watchdog is its sole liveness net.
-	//
-	// The budget answers one question: how long may the LONGEST legitimate
-	// silent step take? Not "how fast do we want to notice a hang". Those
-	// two costs are wildly asymmetric — force-stopping a healthy run throws
-	// away the work and flips the issue to blocked, while noticing a hang
-	// late only holds a concurrency slot. So the value tracks the legitimate
-	// end: a single RFC-length assistant message (MUL-2300, which moved this
-	// from 5 min to 30 min), a subagent, a full test suite. 30 min still cut
-	// real work short, so this is 2h.
-	//
-	// Set MULTICA_AGENT_IDLE_WATCHDOG=0 to disable the whole watchdog suite.
-	DefaultAgentIdleWatchdog                    = 2 * time.Hour
+	// Quiet SoP tools may run for hours. A zero idle budget disables the
+	// daemon watchdogs. Separate provider limits can still stop a run.
+	DefaultAgentIdleWatchdog                    = 24 * time.Hour
 	DefaultRuntimeName                          = "Local Agent"
 	DefaultWorkspaceBootstrapSyncInterval       = 30 * time.Second
 	DefaultWorkspaceLegacySyncInterval          = 5 * time.Minute
 	DefaultWorkspaceSyncInterval                = 30 * time.Minute
 	DefaultWorkspaceSyncMaxBackoff              = 30 * time.Minute
 	DefaultHealthPort                           = 19514
-	DefaultMaxConcurrentTasks                   = 20
+	DefaultMaxConcurrentTasks                   = 50
 	DefaultGCInterval                           = 2 * time.Hour
 	DefaultGCTTL                                = 24 * time.Hour          // 1 day — AI-coding issues rarely stay open long
 	DefaultGCCompletedTaskTTL                   = 14 * 24 * time.Hour     // 14 days — bound completed issue-task env retention on every server; see the MULTICA_GC_COMPLETED_TASK_TTL comment in LoadConfig
@@ -154,7 +138,7 @@ type Config struct {
 	Agents                         map[string]AgentEntry // keyed by provider: claude, codebuddy, codex, copilot, opencode, codearts, deveco, openclaw, hermes, pi, cursor, kimi, reasonix, dsh, kiro, antigravity, qoder, qoderclicn, traecli, grok, qwen, qwenpaw, droid, amp, mcode, muse, devin, dim, zeroclaw, museapp (plus built-in runtime identities from agent.BuiltinRuntimes, e.g. omp)
 	WorkspacesRoot                 string                // base path for execution envs (default: ~/multica_workspaces)
 	HealthPort                     int                   // local HTTP port for health checks (default: 19514)
-	MaxConcurrentTasks             int                   // max tasks running in parallel (default: 20)
+	MaxConcurrentTasks             int                   // max tasks running in parallel
 	GCEnabled                      bool                  // enable periodic workspace garbage collection (default: true)
 	GCInterval                     time.Duration         // how often the GC loop runs (default: 2h)
 	GCTTL                          time.Duration         // clean dirs whose issue is done/cancelled and updated_at < now()-TTL (default: 24h)
@@ -454,8 +438,7 @@ func LoadConfig(overrides Overrides) (Config, error) {
 	// for BOTH daemon watchdogs on a Codex run, so it has to be sized like the
 	// larger of them — otherwise a quiet test suite or an output-buffering
 	// `docker build` dies at the Codex ceiling long before the daemon budget
-	// that was supposed to protect it, and "we raised the budget to 2h" is
-	// simply false for Codex users.
+	// that was supposed to protect it.
 	//
 	// A tool budget of 0 means "never force-stop while a tool is in flight",
 	// which this timer cannot express — it has no way to see the tool. It falls

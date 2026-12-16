@@ -84,18 +84,6 @@ func TestPreparationHelperReturnsAllocatedSkillNames(t *testing.T) {
 			if len(visible) != 2 || visible[0].Name != want[0] || visible[1].Name != want[2] {
 				t.Fatalf("visible skills lost allocated names or included hidden skill: %+v", visible)
 			}
-			for _, kind := range []TaskContextForEnv{
-				{IssueID: task.IssueID}, {ChatSessionID: "chat"},
-				{AutopilotRunID: "autopilot"},
-			} {
-				kind.AgentSkills = prepared.AgentSkills
-				brief := buildMetaSkillContent(params.Provider, kind)
-				for i, name := range want {
-					if got := strings.Contains(brief, "**"+name+"**"); got != (i != 1) {
-						t.Errorf("brief lists %q = %v, want %v", name, got, i != 1)
-					}
-				}
-			}
 			if mode == "reuse" {
 				reused, err := ReuseIsolated(ctx, preparationHelperTestCommand(), ReuseParams{
 					WorkspacesRoot: params.WorkspacesRoot, WorkDir: workDir, Provider: params.Provider, Task: task,
@@ -197,11 +185,7 @@ func TestPreparedSkillNamesMatchPrivateDiscoveryDirectories(t *testing.T) {
 				if !reflect.DeepEqual(env.PreparedSkillNames, want) {
 					t.Errorf("%s: names = %v, want %v", phase, env.PreparedSkillNames, want)
 				}
-				brief := buildMetaSkillContent(provider, ApplyPreparedSkillNames(params.Task, env.PreparedSkillNames))
 				for i, name := range want {
-					if !strings.Contains(brief, "**"+name+"**") {
-						t.Errorf("%s: runtime brief does not list allocated name %q", phase, name)
-					}
 					data, err := os.ReadFile(filepath.Join(discoveryRoot, "skills", name, "SKILL.md"))
 					if err != nil {
 						t.Errorf("%s: read discovered skill %q: %v", phase, name, err)
@@ -210,9 +194,6 @@ func TestPreparedSkillNamesMatchPrivateDiscoveryDirectories(t *testing.T) {
 					if !strings.Contains(string(data), "\nname: "+name+"\n") || !strings.Contains(string(data), params.Task.AgentSkills[i].Content) {
 						t.Errorf("%s: discovered skill %q has wrong name or content: %s", phase, name, data)
 					}
-				}
-				if provider == "codex" && strings.Contains(brief, "**review-multica**") {
-					t.Errorf("%s: runtime brief advertises the user skill as an assigned skill", phase)
 				}
 				if provider == "codex" {
 					config, err := os.ReadFile(filepath.Join(discoveryRoot, "config.toml"))
@@ -289,10 +270,6 @@ func TestPrepareQwenpawKeepsPrivateSkillNamesIndependent(t *testing.T) {
 				data, err := os.ReadFile(filepath.Join(env.QwenpawWorkspace, "skills", "review", "SKILL.md"))
 				if err != nil || !strings.Contains(string(data), "\nname: review\n") {
 					t.Errorf("%s: workdir collision changed the independent private skill name: %s, %v", phase, data, err)
-				}
-				brief := buildMetaSkillContent(params.Provider, ApplyPreparedSkillNames(params.Task, env.PreparedSkillNames))
-				if !strings.Contains(brief, "**review**") || strings.Contains(brief, "**review-multica**") {
-					t.Errorf("%s: runtime brief does not advertise the private discovery name", phase)
 				}
 				if _, err := os.Stat(filepath.Join(skillsDir, "review-multica", "SKILL.md")); err != nil {
 					t.Errorf("%s: workdir sidecar did not use a collision-free name: %v", phase, err)
@@ -489,10 +466,7 @@ func TestReuseKeepsProjectResourceWriteFailureBestEffort(t *testing.T) {
 				if err != nil || !strings.Contains(string(data), "Assigned review.") {
 					t.Fatalf("assigned Pi skill unavailable: %q, %v", data, err)
 				}
-				brief := buildMetaSkillContent(provider, ApplyPreparedSkillNames(task, reused.PreparedSkillNames))
-				if !strings.Contains(brief, "**review**") {
-					t.Error("brief does not advertise the loaded Pi skill")
-				}
+
 			}
 		})
 	}
@@ -528,10 +502,6 @@ func TestReuseKeepsClaudeSkillPolicyFailureBestEffort(t *testing.T) {
 	}, testLogger())
 	if reused == nil || !reflect.DeepEqual(reused.PreparedSkillNames, []string{"review-multica"}) {
 		t.Fatalf("best-effort Claude policy failure lost the allocated skill names: %#v", reused)
-	}
-	brief := buildMetaSkillContent(params.Provider, ApplyPreparedSkillNames(task, reused.PreparedSkillNames))
-	if !strings.Contains(brief, "**review-multica**") || strings.Contains(brief, "**review**") {
-		t.Error("Claude policy failure changed the assigned skill's advertised identity")
 	}
 	data, err := os.ReadFile(filepath.Join(env.WorkDir, ".claude", "skills", "review-multica", "SKILL.md"))
 	if err != nil || !strings.Contains(string(data), "Assigned review.") {

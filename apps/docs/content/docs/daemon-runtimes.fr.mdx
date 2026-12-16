@@ -134,7 +134,7 @@ Les états détaillés et les règles de relance figurent dans [Exécutions](/ta
 
 ## Limites de parallélisme
 
-Par défaut, un daemon traite au maximum 20 exécutions simultanées, et chaque agent au maximum 6. Le parallélisme effectif correspond à la plus petite de ces deux valeurs.
+Par défaut, un daemon traite au maximum 50 exécutions simultanées, et chaque agent au maximum 50. Le parallélisme effectif correspond à la plus petite de ces deux valeurs.
 
 Les exécutions qui attendent un répertoire local en mode Direct n'occupent pas de slot d'exécution du daemon. Elles en reprennent un avant de démarrer et restent comptées comme du travail détenu par le daemon pour la sécurité de l'arrêt et des mises à jour.
 

@@ -26,5 +26,30 @@
     "description": "Este espaço de trabalho não existe ou você não tem acesso a ele.",
     "go_to_workspaces": "Ir para meus espaços de trabalho",
     "sign_in_different": "Entrar como outro usuário"
+  },
+  "package": {
+    "import_action": "Importar espaço de trabalho",
+    "export_action": "Exportar espaço de trabalho",
+    "projects": "Projetos",
+    "issues": "Tarefas",
+    "agents": "Agentes",
+    "agents_hint": "Os agentes copiados ficam inativos até que você configure um ambiente de execução.",
+    "skills": "Habilidades",
+    "system_skills": "Habilidades do sistema",
+    "normal_skills": "Habilidades comuns",
+    "mcps": "MCPs",
+    "plugins": "Plugins",
+    "system_prompt": "Prompt do sistema",
+    "replaces_existing": "Substitui o existente",
+    "default_source": "O kit inicial está selecionado. Envie um pacote para substituí-lo.",
+    "file": "Pacote do espaço de trabalho (.json)",
+    "loading": "Carregando…",
+    "failed": "Não foi possível carregar o pacote do espaço de trabalho.",
+    "invalid": "Pacote do espaço de trabalho inválido.",
+    "imported": "Pacote do espaço de trabalho importado.",
+    "importing": "Importando…",
+    "unselect_all": "Desmarcar tudo",
+    "mcps_hint": "Configure os servidores MCP compartilhados com os mesmos nomes no destino. As credenciais ficam aqui.",
+    "startup_warning": "Somente as habilidades e instruções selecionadas serão instaladas."
   }
 }

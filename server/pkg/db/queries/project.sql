@@ -1,6 +1,7 @@
 -- name: ListProjects :many
 SELECT * FROM project
 WHERE workspace_id = $1
+  AND (sqlc.narg('ids')::uuid[] IS NULL OR id = ANY(sqlc.narg('ids')::uuid[]))
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('priority')::text IS NULL OR priority = sqlc.narg('priority'))
   AND (sqlc.arg('include_archived')::boolean OR archived_at IS NULL)

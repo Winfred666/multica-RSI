@@ -37,6 +37,7 @@
   "table": {
     "name": "Nome",
     "created_by": "Adicionada por",
+    "system_skill": "Sistema",
     "used_by": "Usada por",
     "source": "Origem",
     "updated": "Atualizada",

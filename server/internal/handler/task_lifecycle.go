@@ -401,7 +401,8 @@ func (h *Handler) ReassignTaskByUser(w http.ResponseWriter, r *http.Request) {
 	if !h.requireTaskVisible(w, r, workspaceIDStr, source, http.StatusNotFound, "task not found") {
 		return
 	}
-	if !source.IssueID.Valid || source.ChatSessionID.Valid || source.AutopilotRunID.Valid || source.DocID.Valid || computeTaskKind(source) == "quick_create" {
+	kind := computeTaskKind(source)
+	if !source.IssueID.Valid || source.ChatSessionID.Valid || source.AutopilotRunID.Valid || source.DocID.Valid || kind == "quick_create" || kind == protocol.TaskKindRemoteSOP {
 		writeError(w, http.StatusBadRequest, "only queued issue tasks can be reassigned")
 		return
 	}

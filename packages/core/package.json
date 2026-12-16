@@ -48,6 +48,7 @@
     "./issues/batch": "./issues/batch.ts",
     "./issues/read-state": "./issues/read-state.ts",
     "./issues/canonical-id": "./issues/canonical-id.ts",
+    "./issues/sop-question": "./issues/sop-question.ts",
     "./issues/queries": "./issues/queries.ts",
     "./issues/blockers": "./issues/blockers.ts",
     "./issues/wakeups": "./issues/wakeups.ts",

@@ -3,6 +3,7 @@
 // it every response schema.
 
 export class ApiError extends Error {
+  sessionRejection?: "stale" | "handled";
   readonly status: number;
   readonly statusText: string;
   // Raw decoded JSON body (when the server returned one). Carries structured

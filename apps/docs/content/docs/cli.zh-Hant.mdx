@@ -14,13 +14,7 @@ Multica CLI 既負責連線本機執行時，也可以在終端中管理工作�
 <Tab value="macOS / Linux">
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash
-```
-
-安裝了 Homebrew 時也可以執行：
-
-```bash
-brew install multica-ai/tap/multica
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash
 ```
 
 </Tab>
@@ -29,7 +23,7 @@ brew install multica-ai/tap/multica
 在 PowerShell 中執行：
 
 ```powershell
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 ```
 
 </Tab>
@@ -105,6 +99,21 @@ multica workspace switch <slug>
 ```bash
 multica workspace member invite teammate@example.com
 multica workspace member invite admin@example.com --role admin
+```
+
+## 流程與人工決策 [#sop]
+
+使用 Python 3 和 RSI CLI [建立流程](https://github.com/Winfred666/multica-RSI/blob/main/docs/SOP_SHOWCASE.md)。需要人工決策時，可在任務討論串中回答問題。
+
+將 `ISSUE_ID` 設為工作區中的測試任務 ID。
+
+```bash
+multica sop docs
+multica sop dev init .agents/skills/first-run --minimal
+multica sop dev validate .agents/skills/first-run
+multica sop run first-run --issue "$ISSUE_ID"
+multica sop run first-run finish --issue "$ISSUE_ID"
+multica workspace package --default --output json
 ```
 
 ## 常用任務操作

@@ -2310,7 +2310,8 @@ type Skill struct {
 	// workspace: every member may view the skill. members: only visible_to, the creator and workspace owners/admins.
 	Visibility string `json:"visibility"`
 	// User ids granted view access when visibility = members; never includes the creator, empty for workspace. Pruned when a member leaves the workspace.
-	VisibleTo []pgtype.UUID `json:"visible_to"`
+	VisibleTo     []pgtype.UUID `json:"visible_to"`
+	IsSystemSkill bool          `json:"is_system_skill"`
 }
 
 type SkillFile struct {

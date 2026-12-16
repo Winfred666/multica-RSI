@@ -15,7 +15,7 @@ import (
 // of the user-provided part.
 func longAntigravityContext() TaskContextForEnv {
 	instructions := strings.Repeat("团队说明：处理 GitHub issue 时先读完全部评论，再给出结论。\n", 600) + "INSTRUCTIONS-TAIL-CANARY\n"
-	return TaskContextForEnv{IssueID: "issue-1", TriggerCommentID: "comment-1", AgentInstructions: instructions}
+	return TaskContextForEnv{IssueID: "issue-1", TriggerCommentID: "comment-1", WorkspaceContext: instructions}
 }
 
 // groupedBrief is the brief regrouped the way the rule files order it.
@@ -29,27 +29,6 @@ func groupedBrief(segments []briefSegment) string {
 		}
 	}
 	return b.String()
-}
-
-func TestBriefSegmentsConcatenateToBrief(t *testing.T) {
-	t.Parallel()
-	for _, ctx := range []TaskContextForEnv{
-		longAntigravityContext(),
-		{ChatSessionID: "chat-1", ProjectTitle: "P", ProjectDescription: "desc"},
-		{QuickCreatePrompt: "create a task"},
-	} {
-		brief, segments := buildMetaSkillSegments("antigravity", ctx)
-		var b strings.Builder
-		for _, segment := range segments {
-			b.WriteString(segment.text)
-		}
-		if b.String() != brief {
-			t.Fatal("segments must concatenate to the brief")
-		}
-		if brief != buildMetaSkillContent("antigravity", ctx) {
-			t.Fatal("segmenting must not change the brief")
-		}
-	}
 }
 
 func TestAntigravityRuleFilesCarryLongBriefUnderCap(t *testing.T) {
@@ -76,7 +55,8 @@ func TestAntigravityRuleFilesCarryLongBriefUnderCap(t *testing.T) {
 			t.Errorf("%s is not valid UTF-8", file.name)
 		}
 	}
-	_, segments := buildMetaSkillSegments("antigravity", ctx)
+	content, _ := renderStartupPrompt("antigravity", ctx)
+	segments := []briefSegment{{kind: briefSegmentRules, text: content}}
 	if got := readAntigravityRuleFiles(t, dir); strings.TrimRight(got, "\n") != strings.TrimRight(groupedBrief(segments), "\n") {
 		t.Fatal("rule files together must carry every byte of the brief, grouped by role")
 	}
@@ -85,81 +65,6 @@ func TestAntigravityRuleFilesCarryLongBriefUnderCap(t *testing.T) {
 // Platform rules come first in their own small always-on files, so agy's
 // shared rules budget demotes the user-provided context before them; the
 // command catalogue is read on demand.
-func TestAntigravityRuleFilesGroupByRole(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	if _, err := InjectRuntimeConfig(dir, "antigravity", longAntigravityContext()); err != nil {
-		t.Fatal(err)
-	}
-	files := readAntigravityRuleFileList(t, dir)
-
-	hasHeading := func(body, heading string) bool {
-		return strings.HasPrefix(body, heading+"\n") || strings.Contains(body, "\n"+heading+"\n")
-	}
-	var platform, identity, reference []writtenRuleFile
-	for i, file := range files {
-		switch {
-		case hasHeading(file.body, "## Available Commands"):
-			reference = append(reference, file)
-		case strings.Contains(file.body, "团队说明"):
-			identity = append(identity, file)
-		default:
-			if len(identity) > 0 || len(reference) > 0 {
-				t.Fatalf("%s (file %d) carries platform rules after the context files", file.name, i)
-			}
-			platform = append(platform, file)
-		}
-	}
-	var rules strings.Builder
-	for _, file := range platform {
-		if file.trigger != "always_on" {
-			t.Errorf("%s trigger = %q, want always_on", file.name, file.trigger)
-		}
-		if file.size > antigravitySmallRuleFileMaxBytes {
-			t.Errorf("%s is %d bytes; platform rule files must stay small so the budget demotes larger context files first", file.name, file.size)
-		}
-		rules.WriteString(file.body)
-	}
-	for _, want := range []string{"# Multica Agent Runtime", "## Shell Safety", "### Workflow", "## Mentions", "## Output", "## Comment Formatting"} {
-		if !hasHeading(rules.String(), want) {
-			t.Errorf("platform rule files are missing %q", want)
-		}
-	}
-	for _, unwanted := range []string{"## Agent Identity", "## Available Commands"} {
-		if hasHeading(rules.String(), unwanted) {
-			t.Errorf("platform rule files must not carry %q", unwanted)
-		}
-	}
-
-	if len(identity) == 0 {
-		t.Fatal("agent identity is missing from the rule files")
-	}
-	for _, file := range identity {
-		if file.trigger != "always_on" || file.size > antigravitySmallRuleFileMaxBytes {
-			t.Errorf("%s: identity files must be small always-on rules (trigger %q, %d bytes)", file.name, file.trigger, file.size)
-		}
-		if !strings.Contains(file.header, "Agent Identity") {
-			t.Errorf("%s: identity file description must name the Agent Identity so a demoted pointer still says what it is", file.name)
-		}
-	}
-	for _, file := range files {
-		if !strings.Contains(file.header, "\ndescription: \"") {
-			t.Errorf("%s has no quoted description in its frontmatter:\n%s", file.name, file.header)
-		}
-	}
-	if !strings.Contains(identity[len(identity)-1].body, "INSTRUCTIONS-TAIL-CANARY") {
-		t.Error("agent identity lost its tail")
-	}
-	if len(reference) != 1 || reference[0].trigger != "model_decision" {
-		t.Fatalf("command catalogue must be one model_decision rule file: %+v", reference)
-	}
-	for _, rule := range []string{"## Output", "`git stash`", "Git identity", "`2>&1`"} {
-		if strings.Contains(reference[0].body, rule) {
-			t.Errorf("command catalogue file must not carry platform rules, found %q", rule)
-		}
-	}
-}
-
 func TestSplitBriefForRuleFilesKeepsSectionsWhole(t *testing.T) {
 	t.Parallel()
 
@@ -205,11 +110,12 @@ func TestAntigravityRuleFilesReinjectAndCleanup(t *testing.T) {
 	if _, err := InjectRuntimeConfig(dir, "antigravity", longAntigravityContext()); err != nil {
 		t.Fatal(err)
 	}
-	short := TaskContextForEnv{IssueID: "issue-1"}
+	short := TaskContextForEnv{IssueID: "issue-1", WorkspaceContext: "Short startup prompt"}
 	if _, err := InjectRuntimeConfig(dir, "antigravity", short); err != nil {
 		t.Fatal(err)
 	}
-	_, segments := buildMetaSkillSegments("antigravity", short)
+	content, _ := renderStartupPrompt("antigravity", short)
+	segments := []briefSegment{{kind: briefSegmentRules, text: content}}
 	if got := readAntigravityRuleFiles(t, dir); strings.TrimRight(got, "\n") != strings.TrimRight(groupedBrief(segments), "\n") {
 		t.Fatal("re-injected rule files still carry parts of the previous brief")
 	}
@@ -253,7 +159,8 @@ func TestAntigravityRuleFilesAvoidRepositoryNames(t *testing.T) {
 		}
 		ours++
 	}
-	_, segments := buildMetaSkillSegments("antigravity", ctx)
+	content, _ := renderStartupPrompt("antigravity", ctx)
+	segments := []briefSegment{{kind: briefSegmentRules, text: content}}
 	if ours != len(antigravityRuleFiles(segments)) {
 		t.Fatalf("expected every part under the free %s2-NN.md names, got %d", antigravityRuleFilePrefix, ours)
 	}
@@ -354,7 +261,7 @@ func TestAntigravityLeavesRepositoryAgentsMD(t *testing.T) {
 			if err := os.WriteFile(path, []byte(seed), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := InjectRuntimeConfig(dir, "antigravity", TaskContextForEnv{IssueID: "issue-1"}); err != nil {
+			if _, err := InjectRuntimeConfig(dir, "antigravity", TaskContextForEnv{IssueID: "issue-1", WorkspaceContext: "Short startup prompt"}); err != nil {
 				t.Fatalf("InjectRuntimeConfig: %v", err)
 			}
 			if got, _ := os.ReadFile(path); string(got) != userContent {
@@ -398,7 +305,8 @@ func TestAntigravityRuleFilesKeepLinkedDirs(t *testing.T) {
 					t.Fatalf("InjectRuntimeConfig: %v", err)
 				}
 			}
-			_, segments := buildMetaSkillSegments("antigravity", ctx)
+			content, _ := renderStartupPrompt("antigravity", ctx)
+			segments := []briefSegment{{kind: briefSegmentRules, text: content}}
 			if got := readAntigravityRuleFiles(t, dir); strings.TrimRight(got, "\n") != strings.TrimRight(groupedBrief(segments), "\n") {
 				t.Fatal("the brief must reach agy through the link in full")
 			}

@@ -1011,6 +1011,37 @@ func (q *Queries) ListPluginInvocations(ctx context.Context, arg ListPluginInvoc
 	return items, nil
 }
 
+const listPluginPackageFilePaths = `-- name: ListPluginPackageFilePaths :many
+SELECT path, sha256 FROM plugin_package_file
+WHERE version_id = $1
+ORDER BY path ASC
+`
+
+type ListPluginPackageFilePathsRow struct {
+	Path   string `json:"path"`
+	Sha256 string `json:"sha256"`
+}
+
+func (q *Queries) ListPluginPackageFilePaths(ctx context.Context, versionID pgtype.UUID) ([]ListPluginPackageFilePathsRow, error) {
+	rows, err := q.db.Query(ctx, listPluginPackageFilePaths, versionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPluginPackageFilePathsRow{}
+	for rows.Next() {
+		var i ListPluginPackageFilePathsRow
+		if err := rows.Scan(&i.Path, &i.Sha256); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPluginPackageVersions = `-- name: ListPluginPackageVersions :many
 SELECT id, package_id, workspace_id, version, manifest, digest, size_bytes, published_by, created_at FROM plugin_package_version
 WHERE package_id = $1
@@ -1558,7 +1589,7 @@ ON CONFLICT (workspace_id, name) DO UPDATE SET
     content = EXCLUDED.content,
     updated_at = now()
 WHERE skill.plugin_installation_id = EXCLUDED.plugin_installation_id
-RETURNING id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, revision, visibility, visible_to
+RETURNING id, workspace_id, name, description, content, config, created_by, created_at, updated_at, plugin_installation_id, revision, visibility, visible_to, is_system_skill
 `
 
 type UpsertPluginSkillParams struct {
@@ -1603,6 +1634,7 @@ func (q *Queries) UpsertPluginSkill(ctx context.Context, arg UpsertPluginSkillPa
 		&i.Revision,
 		&i.Visibility,
 		&i.VisibleTo,
+		&i.IsSystemSkill,
 	)
 	return i, err
 }

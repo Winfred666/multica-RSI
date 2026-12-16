@@ -134,7 +134,7 @@ Detailed states and retry rules are in [Runs](/tasks).
 
 ## Concurrency limits
 
-One daemon executes at most 20 runs at a time by default; each agent at most 6. Effective concurrency is the smaller of the two.
+The default concurrency limit is 50 runs per daemon and 50 per agent. When the limits differ, the lower one applies.
 
 Runs waiting for a Direct local directory do not use a daemon execution slot. They reacquire a slot before starting and still count as owned work for shutdown and update safety.
 

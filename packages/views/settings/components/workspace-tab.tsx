@@ -50,6 +50,7 @@ import type { Workspace } from "@multica/core/types";
 import { AvatarUploadControl } from "../../common/avatar-upload-control";
 import { useNavigation } from "../../navigation";
 import { privateProjectOverviewOptions } from "@multica/core/projects/queries";
+import { WorkspaceTransfer } from "../../workspace/workspace-transfer";
 import { PrivateProjectsSection } from "./private-projects-section";
 import { useT } from "../../i18n";
 import {
@@ -536,6 +537,14 @@ export function WorkspaceTab() {
           </div>
         )}
       </SettingsSection>
+      {canManageWorkspace && (
+        <SettingsSection title={t(($) => $.workspace.transfer)}>
+          <div className="flex flex-wrap gap-2">
+            <WorkspaceTransfer wsId={workspace.id} action="import_action" />
+            <WorkspaceTransfer wsId={workspace.id} action="export_action" />
+          </div>
+        </SettingsSection>
+      )}
 
       {membersFetched && isOwner ? <PrivateProjectsSection /> : null}
 

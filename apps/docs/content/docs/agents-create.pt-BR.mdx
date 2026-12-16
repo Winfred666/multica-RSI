@@ -118,13 +118,13 @@ Na página de detalhes do agente, você pode continuar ajustando:
 
 | Configuração | O que faz |
 |---|---|
-| **Limite de concorrência** | Quantas execuções o agente pode rodar ao mesmo tempo. O padrão é 6; execuções além do limite continuam na fila. |
+| **Limite de concorrência** | Quantas execuções o agente pode rodar ao mesmo tempo. O padrão é 50; execuções além do limite continuam na fila. |
 | **Variáveis de ambiente** | Injeta variáveis quando a ferramenta de código com IA inicia. |
 | **Argumentos personalizados** | Anexados item por item aos argumentos de CLI da ferramenta de código com IA. |
 | **MCP** | Configura servidores MCP para ferramentas de código com IA que oferecem suporte: adicione um exclusivo para este agente ou escolha entre os servidores MCP compartilhados do espaço de trabalho. |
 | **Mensageria** | Conecta este agente a plataformas de chat como Feishu, Slack, DingTalk, WeCom ou Telegram. |
 
-O daemon que hospeda o runtime também tem um limite global de concorrência (padrão 20); a concorrência efetiva é o menor dos dois valores.
+O daemon que hospeda o runtime também tem um limite global de concorrência (padrão 50); a concorrência efetiva é o menor dos dois valores.
 
 Editar a configuração não altera execuções já em andamento. Execuções posteriores usam a configuração do agente salva no momento em que o runtime as assume.
 

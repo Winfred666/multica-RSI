@@ -2429,5 +2429,17 @@
     "banner_unavailable": "{{name}} est en pause dans {{status}} (runtime indisponible)",
     "banner_move_and_start": "Passer à Faire et démarrer",
     "banner_move_to_todo": "Passer à Faire"
+  },
+  "sop": {
+    "waiting": "En attente",
+    "failed": "Échec",
+    "submit": "Envoyer",
+    "answered": "Répondu",
+    "submitting": "Envoi…",
+    "not_queued": "Impossible de mettre la réponse en file d’attente. Vérifiez l’agent assigné et vos droits, puis réessayez.",
+    "submitted": "Envoyé. En attente de confirmation du workflow.",
+    "source_thread": "Discussion source",
+    "loading_context": "Chargement de la discussion source…",
+    "context_unavailable": "Discussion source indisponible. Ouvrez le lien source."
   }
 }

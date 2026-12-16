@@ -326,7 +326,7 @@ func TestBuildPromptSquadLeaderReplyCarveOutIgnoresTriggerAuthor(t *testing.T) {
 			},
 		}, "claude")
 
-		if !strings.Contains(out, "Unless your outcome is `no_action`, post your reply as a comment") {
+		if !strings.Contains(out, "If an explicit quiet/no_action rule applies, leave the final response empty") {
 			t.Errorf("%s-triggered leader prompt lost the no_action carve-out\n---\n%s", authorType, out)
 		}
 		// The rule is stated by the protocol in Instructions, never restated
@@ -473,7 +473,7 @@ func TestBuildPromptProtocolHeadingInInstructionsIsNotALeader(t *testing.T) {
 			t.Fatalf("ordinary agent prompt leaked squad-leader rule %q\n---\n%s", banned, out)
 		}
 	}
-	if !strings.Contains(out, "Post your reply as a comment") {
+	if !strings.Contains(out, "Answer naturally in your final response") {
 		t.Fatalf("ordinary agent prompt lost the unconditional reply imperative\n---\n%s", out)
 	}
 }
@@ -501,7 +501,7 @@ func TestBuildPromptLegacyServerKeepsBriefingBasedLeaderRole(t *testing.T) {
 		},
 	}, "claude")
 
-	if !strings.Contains(out, "Unless your outcome is `no_action`, post your reply as a comment") {
+	if !strings.Contains(out, "If an explicit quiet/no_action rule applies, leave the final response empty") {
 		t.Fatalf("legacy-server leader prompt lost the leader-only reply carve-out\n---\n%s", out)
 	}
 }
@@ -1096,7 +1096,7 @@ func TestBuildPromptOpeningReadsShareATurn(t *testing.T) {
 	}{
 		"assignment": {
 			task: Task{IssueID: "issue-1"},
-			want: "Read the issue with `multica issue get issue-1 --compact --output json` and scan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` in the same turn (workflow step 2), then complete the task.",
+			want: "Read the issue with `multica issue get issue-1 --output json` in the same turn as any comment reads below (workflow step 2).\n\nScan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` (workflow step 2).",
 		},
 		"comment": {
 			task: Task{IssueID: "issue-1", TriggerCommentID: "c1", TriggerCommentContent: "please look"},
@@ -1104,7 +1104,7 @@ func TestBuildPromptOpeningReadsShareATurn(t *testing.T) {
 		},
 		"wakeup": {
 			task: Task{IssueID: "issue-1", WakeupID: "w1", HandoffNote: "check CI"},
-			want: "Read the issue with `multica issue get issue-1 --compact --output json` and scan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` in the same turn (workflow step 2). Decide whether the instruction's goal is met;",
+			want: "Read the issue with `multica issue get issue-1 --output json` in the same turn as any comment reads below (workflow step 2).\n\nScan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` (workflow step 2). Decide whether the instruction's goal is met;",
 		},
 	}
 	for name, tc := range cases {
@@ -1324,9 +1324,8 @@ func TestBuildPromptResumedNoDeltaDoesNotForceThreadRead(t *testing.T) {
 
 	for _, want := range []string{
 		"triggering comment is already included above",
-		"Server check complete.",
 		"No other new comments on this issue since your last run",
-		"which answers the scan workflow step 2 requires",
+		"Server check complete.",
 		"if resumed memory is not enough",
 		"multica issue comment list " + issueID + " --thread thread-root-1 --tail 30 --compact --output json",
 	} {
@@ -1584,8 +1583,8 @@ func TestBuildCommentPromptTriggerReplyOverrideRoutesToOriginalThread(t *testing
 		TriggerAuthorType:     "system",
 	}
 	out := BuildPrompt(task, "codex")
-	if !strings.Contains(out, "--parent original-delegation-1") {
-		t.Fatalf("expected --parent to target original delegation comment:\n%s", out)
+	if !strings.Contains(out, "under trigger comment original-delegation-1") {
+		t.Fatalf("expected completion to target original delegation comment:\n%s", out)
 	}
 	if strings.Contains(out, "--parent recovery-signal-1") {
 		t.Fatalf("must not nest replies under hidden recovery signal:\n%s", out)
@@ -1611,8 +1610,8 @@ func TestBuildCommentPromptTriggerReplyOverrideTopLevelOmitsParent(t *testing.T)
 	if strings.Contains(out, "--thread recovery-signal-top") {
 		t.Fatalf("top-level recovery must not tell agent to expand hidden signal as a thread:\n%s", out)
 	}
-	if !strings.Contains(out, "multica issue comment add issue-recovery-1 --content-file ./reply.md --output table") {
-		t.Fatalf("expected top-level comment add command without --parent:\n%s", out)
+	if !strings.Contains(out, "Completion posts a new top-level comment on issue issue-recovery-1") {
+		t.Fatalf("expected a top-level completion:\n%s", out)
 	}
 }
 
@@ -1635,7 +1634,7 @@ func TestBuildCommentPromptCoalescedHumanWithTopLevelRecoveryRepliesToHumanThrea
 		},
 	}
 	out := BuildPrompt(task, "codex")
-	if !strings.Contains(out, "--parent human-comment-1") {
+	if !strings.Contains(out, "under trigger comment human-comment-1") {
 		t.Fatalf("expected reply to stay in coalesced human comment thread:\n%s", out)
 	}
 	if strings.Contains(out, "--parent recovery-signal-top") {
@@ -1861,9 +1860,7 @@ func TestBuildCommentPromptCrossThreadFansOutReplies(t *testing.T) {
 
 	for _, want := range []string{
 		"3 DISTINCT threads",
-		"Post ONE reply per thread — 3 in total.",
-		"Do NOT merge separate threads into one comment or post twice in the same thread",
-		"except the one corrected-mention follow-up `## Output` allows",
+		"Post ONE reply per thread",
 		"--parent c1",
 		"--parent c2",
 		"--parent c3",
@@ -1872,29 +1869,16 @@ func TestBuildCommentPromptCrossThreadFansOutReplies(t *testing.T) {
 			t.Errorf("cross-thread prompt must contain %q, got:\n%s", want, out)
 		}
 	}
-	// MUL-11245: the retired "post exactly one comment per run" override must not creep back.
-	for _, retired := range []string{
-		"OVERRIDES",
-		"post exactly one comment per run",
-		"multiple replies are required and correct",
-	} {
-		if strings.Contains(out, retired) {
-			t.Errorf("cross-thread prompt must not contain retired override text %q, got:\n%s", retired, out)
-		}
-	}
 	// The single-parent cookbook must NOT be used when fanning out.
 	if strings.Contains(out, "always use the trigger comment ID below") {
 		t.Errorf("cross-thread prompt must not emit the single-parent reply cookbook, got:\n%s", out)
 	}
-	// MUL-5825: the fan-out block points at the brief's `## Comment
-	// Formatting` for the posting mechanism instead of restating it, so the
-	// assembled cross-thread prompt carries no `comment add` example commands
-	// at all — the `--parent` targets plus the pointer are the whole recipe.
+	// Deliberate fan-out keeps targets, without a file-post recipe.
 	if strings.Contains(out, "multica issue comment add") {
-		t.Errorf("cross-thread prompt re-grew embedded comment-add commands (mechanism lives in ## Comment Formatting — MUL-5825), got:\n%s", out)
+		t.Errorf("cross-thread prompt re-grew embedded comment-add commands, got:\n%s", out)
 	}
-	if !strings.Contains(out, "`## Comment Formatting`") {
-		t.Errorf("cross-thread prompt must point at the brief's Comment Formatting mechanism, got:\n%s", out)
+	if !strings.Contains(out, "Leave the final response empty") {
+		t.Errorf("cross-thread prompt must suppress a duplicate final acknowledgement, got:\n%s", out)
 	}
 
 	// Chronological ordering (MUL-4348 test-round-2 problem #1): replies must be
@@ -1933,10 +1917,9 @@ func TestBuildCommentPromptSameThreadKeepsSingleReply(t *testing.T) {
 	if strings.Contains(out, "DISTINCT threads") {
 		t.Errorf("same-thread coalescing must not emit the multi-thread fan-out block, got:\n%s", out)
 	}
-	// The single-parent cookbook is used, threading the one reply under the
-	// trigger comment.
-	if !strings.Contains(out, "--parent c3 --content-file ./reply.md") {
-		t.Errorf("same-thread run must keep the single --parent=trigger reply cookbook, got:\n%s", out)
+	// Completion threads the answer under this turn's trigger.
+	if !strings.Contains(out, "under trigger comment c3") {
+		t.Errorf("same-thread run must use completion under the trigger, got:\n%s", out)
 	}
 }
 
@@ -2109,7 +2092,7 @@ func TestBriefCarriesNoModeRouter(t *testing.T) {
 			t.Errorf("brief still references the retired turn-mode split via %q (MUL-6417)\n---\n%s", banned, brief)
 		}
 	}
-	if !strings.Contains(brief, "**Issue status — write the state the issue is in, whenever it changes**") {
+	if !strings.Contains(brief, "issue lifecycle") {
 		t.Errorf("brief lost the unified status rule\n---\n%s", brief)
 	}
 }
@@ -2472,99 +2455,23 @@ const (
 // A sub-issue's run is pointed at its parent whatever started it (MUL-8441).
 // The claim JSON decodes into the block, a resumed session gets the short form
 // that still names the commands, and a run without a parent is unchanged.
-func TestPromptPointsSubIssueRunsAtTheirParent(t *testing.T) {
+func TestSubIssuePromptKeepsParentContextOut(t *testing.T) {
 	t.Parallel()
-
-	var decoded Task
-	if err := json.Unmarshal([]byte(`{
-		"issue_id":"issue-1",
-		"parent_issue":{"id":"parent-uuid","identifier":"MUL-9","title":"Merge PRs from Multica","status":"in_progress"}
-	}`), &decoded); err != nil {
-		t.Fatal(err)
-	}
-	parent := decoded.ParentIssue
-
-	header := "[Parent issue]\nThis issue is a sub-issue of MUL-9 \"Merge PRs from Multica\" (status: in_progress)."
-	readCmds := []string{
-		"`multica issue get parent-uuid --compact --output json`",
-		"`multica issue comment list parent-uuid --roots-only --summary --compact --output json`",
-	}
-	full := []string{
-		"this issue's description is only the part handed to you",
-		"Read the parent in the same turn as the reads above: `multica issue get parent-uuid --compact --output json`, `multica issue comment list parent-uuid --roots-only --summary --compact --output json`, and `multica issue children parent-uuid --output json`",
-		"Then expand the parent threads that shaped this sub-issue.",
-		"If they conflict, ask on this issue instead of picking one.",
-	}
-
+	parent := &ParentIssueData{ID: "parent-uuid", Identifier: "MUL-9", Title: "Parent-only decisions", Status: "in_progress"}
 	for name, task := range map[string]Task{
-		"assignment": decoded,
-		"comment":    {IssueID: "issue-1", TriggerCommentID: "c1", TriggerCommentContent: "please look", ParentIssue: parent},
-		"wakeup":     {IssueID: "issue-1", WakeupID: "w1", HandoffNote: "check CI", ParentIssue: parent},
+		"assignment":    {IssueID: "issue-1", ParentIssue: parent},
+		"comment":       {IssueID: "issue-1", TriggerCommentID: "c1", TriggerCommentContent: "Implement the selected child scope", ParentIssue: parent},
+		"wakeup":        {IssueID: "issue-1", WakeupID: "w1", HandoffNote: "Implement the selected child scope", ParentIssue: parent},
+		"resumed":       {IssueID: "issue-1", PriorSessionID: "s1", ParentIssue: parent},
+		"reconstructed": {IssueID: "issue-1", PriorSessionID: "s0", PriorSessionResumeUnavailable: true, ParentIssue: parent},
 	} {
-		out := BuildPrompt(task, "claude")
-		for _, want := range append(append([]string{header}, readCmds...), full...) {
-			if !strings.Contains(out, want) {
-				t.Errorf("%s prompt lacks %q:\n%s", name, want, out)
+		t.Run(name, func(t *testing.T) {
+			out := BuildPrompt(task, "claude")
+			for _, unwanted := range []string{"[Parent issue]", parent.ID, parent.Identifier, parent.Title, "read the parent", "scan its threads"} {
+				if strings.Contains(out, unwanted) {
+					t.Errorf("prompt includes parent context %q:\n%s", unwanted, out)
+				}
 			}
-		}
-	}
-
-	resumed := BuildPrompt(Task{IssueID: "issue-1", PriorSessionID: "s1", ParentIssue: parent}, "claude")
-	for _, want := range append([]string{
-		"[Parent issue]\nMUL-9 \"Merge PRs from Multica\" (in_progress)",
-		resumedParentReuse,
-		resumedParentReread,
-	}, readCmds...) {
-		if strings.Count(resumed, want) != 1 {
-			t.Errorf("resumed prompt should contain %q once:\n%s", want, resumed)
-		}
-	}
-	// MUL-10028: neither form may order the parent reads one after another.
-	for name, out := range map[string]string{"full": BuildPrompt(decoded, "claude"), "resumed": resumed} {
-		if strings.Contains(out, "then scan its threads") || strings.Contains(out, "--output json`, then `multica issue comment list parent-uuid") {
-			t.Errorf("%s parent block orders the parent reads:\n%s", name, out)
-		}
-	}
-	if strings.Contains(resumed, "Read the parent in the same turn") || strings.Contains(resumed, "multica issue children") {
-		t.Errorf("resumed prompt repeats the full parent instruction:\n%s", resumed)
-	}
-
-	// A resume the server could only serve from an older session reconstructs,
-	// so it gets the full instruction.
-	fallback := BuildPrompt(Task{IssueID: "issue-1", PriorSessionID: "s0", PriorSessionResumeUnavailable: true, ParentIssue: parent}, "claude")
-	if block := buildParentIssueBlock(decoded); block == "" || !strings.Contains(fallback, block) {
-		t.Errorf("fallback-session prompt lacks the full parent instruction:\n%s", fallback)
-	}
-
-	noIdentifier := BuildPrompt(Task{IssueID: "issue-1", ParentIssue: &ParentIssueData{ID: "parent-uuid", Title: "T", Status: "todo"}}, "claude")
-	if !strings.Contains(noIdentifier, "sub-issue of parent-uuid \"T\" (status: todo).") {
-		t.Errorf("parent without identifier must be named by ID:\n%s", noIdentifier)
-	}
-
-	// The resumed form must not let context alone stand in for a read: a
-	// session that only heard the parent summarized has not read it.
-	if strings.Contains(resumed, "Reuse current parent context.") {
-		t.Errorf("resumed prompt lets any parent context replace reading this parent:\n%s", resumed)
-	}
-
-	// A resumed session can belong to a child that has since moved; it has
-	// not read the new parent, so the same read condition must apply to it.
-	moved := decoded
-	moved.PriorSessionID = "s1"
-	moved.ParentIssue = &ParentIssueData{ID: "new-parent", Title: "New scope", Status: "todo"}
-	out := BuildPrompt(moved, "claude")
-	for _, want := range []string{`new-parent "New scope" (todo)`, resumedParentReuse, resumedParentReread, "issue get new-parent", "issue comment list new-parent"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("resumed prompt lacks current parent fact %q:\n%s", want, out)
-		}
-	}
-
-	for name, task := range map[string]Task{
-		"no parent": {IssueID: "issue-1"},
-		"chat":      {ChatSessionID: "chat-1", ParentIssue: parent},
-	} {
-		if out := BuildPrompt(task, "claude"); strings.Contains(out, "[Parent issue]") {
-			t.Errorf("%s prompt renders a parent block:\n%s", name, out)
-		}
+		})
 	}
 }

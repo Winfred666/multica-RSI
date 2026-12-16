@@ -13,22 +13,22 @@ Multica 把团队已经在用的 Antigravity、Claude Code、Codex 等 Coding Ag
 像给同事派活一样指派任务、在后台定时跑巡检与分诊、全队一起验收每一次改动——支持跑在自有机器或云端。
 源码可用、支持自部署，不绑定任何模型厂商。
 
-[![CI](https://github.com/multica-ai/multica/actions/workflows/ci.yml/badge.svg)](https://github.com/multica-ai/multica/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/multica-ai/multica?style=flat)](https://github.com/multica-ai/multica/releases)
-[![GitHub stars](https://img.shields.io/github/stars/multica-ai/multica?style=flat)](https://github.com/multica-ai/multica/stargazers)
+[![CI](https://github.com/Winfred666/multica-RSI/actions/workflows/ci.yml/badge.svg)](https://github.com/Winfred666/multica-RSI/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Winfred666/multica-RSI?style=flat)](https://github.com/Winfred666/multica-RSI/releases)
+[![GitHub stars](https://img.shields.io/github/stars/Winfred666/multica-RSI?style=flat)](https://github.com/Winfred666/multica-RSI/stargazers)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/W8gYBn226t)
 
 <p align="center">
-  <a href="https://www.star-history.com/multica-ai/multica">
+  <a href="https://www.star-history.com/Winfred666/multica-RSI">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank&amp;theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank" />
-      <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank" />
+      <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank" />
     </picture>
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending&amp;theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending" />
-      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending" />
+      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending" />
     </picture>
   </a>
 </p>
@@ -38,6 +38,10 @@ Multica 把团队已经在用的 Antigravity、Claude Code、Codex 等 Coding Ag
 **[English](README.md) | 简体中文 | [日本語](README.ja.md) | [Português (Brasil)](README.pt-BR.md)**
 
 </div>
+
+**Multica-RSI** 基于 [Multica](https://github.com/multica-ai/multica) 构建。你可以[运行需要人工决策的 SoP](docs/SOP_SHOWCASE.md)，直接在任务讨论串中回复，也可以在工作区设置中编辑系统提示词、[导入启动包](docs/engineering/workspace-packages.md)。试用尚未发布的改动时，请运行 `make build`，使用 `server/bin/multica` 和同一版本的网页端。
+
+感谢 [LINUX DO](https://linux.do/) 社区的支持。
 
 <p align="center">
   <img src="apps/docs/public/images/docs/workspace-overview.webp" alt="Multica 看板：智能体和它们的人类队友一起推进工作" width="100%">
@@ -164,7 +168,7 @@ Antigravity、Claude Code、Codex、Cursor 都行。Multica 负责驱动它们�
 <br/>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash -s -- --with-server
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash -s -- --with-server
 multica setup self-host
 ```
 
@@ -172,11 +176,11 @@ multica setup self-host
 
 ```powershell
 $env:MULTICA_MODE="with-server"
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 multica setup self-host
 ```
 
-这会拉取 GHCR 上的官方镜像，需要 Docker。详见[自托管快速上手](https://multica.ai/docs/zh/self-host-quickstart)。
+这会拉取 GHCR 上的Multica-RSI 镜像，需要 Docker。详见[自托管快速上手](https://multica.ai/docs/zh/self-host-quickstart)。
 如果你选的 GHCR 标签还没发布，可以在代码目录里跑 `make selfhost-build` 兜底。
 
 自托管的服务端每天会发送一份匿名的部署级快照：只有版本号和分桶计数，不含名称、内容或任何标识符。

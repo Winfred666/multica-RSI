@@ -435,7 +435,7 @@ export interface AgentTask {
    * remains quick_create after its result issue is linked, so consumers can
    * distinguish creation work from later direct runs on that issue.
    */
-  kind?: "comment" | "autopilot" | "chat" | "quick_create" | "doc_comment" | "direct";
+  kind?: "comment" | "remote_sop" | "autopilot" | "chat" | "quick_create" | "doc_comment" | "direct";
   /**
    * Local working directory pinned for this task by the daemon. Empty until
    * the daemon reports a work_dir (typically once execution starts). This is
@@ -1053,6 +1053,7 @@ export interface BatchUpdateAgentEnvResponse {
  * the body. For skills embedded in an `Agent` payload see `AgentSkillSummary`.
  */
 export interface SkillSummary {
+  is_system_skill?: boolean;
   id: string;
   workspace_id: string;
   name: string;
@@ -1120,6 +1121,7 @@ export interface SkillVersion extends SkillVersionSummary {
 }
 
 export interface CreateSkillRequest {
+  is_system_skill?: boolean;
   name: string;
   description?: string;
   content?: string;
@@ -1143,6 +1145,7 @@ export interface SkillImportResult {
 }
 
 export interface UpdateSkillRequest {
+  is_system_skill?: boolean;
   name?: string;
   description?: string;
   content?: string;

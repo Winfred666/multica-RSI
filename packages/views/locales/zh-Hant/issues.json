@@ -2321,5 +2321,17 @@
     "banner_unavailable": "{{name}} 在 {{status}} 中處於待命狀態（目前無可用執行環境）",
     "banner_move_and_start": "移至待辦並開始",
     "banner_move_to_todo": "移至待辦"
+  },
+  "sop": {
+    "waiting": "等待回答",
+    "failed": "失敗",
+    "submit": "提交",
+    "answered": "已回答",
+    "submitting": "提交中…",
+    "not_queued": "回答無法加入佇列。請檢查負責的代理程式和你的存取權限，然後重試。",
+    "submitted": "已提交，等待工作流程確認。",
+    "source_thread": "來源討論串",
+    "loading_context": "正在載入來源討論串…",
+    "context_unavailable": "來源討論串無法使用。請開啟來源連結。"
   }
 }

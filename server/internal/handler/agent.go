@@ -593,6 +593,7 @@ type AgentTaskResponse struct {
 	// not be established; the daemon then hands over the reads as before.
 	// Claimed only by daemons advertising first-turn-issue-v1.
 	FirstTurnIssue           json.RawMessage      `json:"first_turn_issue,omitempty"`
+	IssueDescription         *string              `json:"issue_description,omitempty"`
 	ChatSessionID            string               `json:"chat_session_id,omitempty"`             // non-empty for chat tasks
 	ChatChannelType          string               `json:"chat_channel_type,omitempty"`           // "slack" when the chat session is backed by an IM channel; empty for a web-only chat. Makes the agent channel-aware (read history from the channel, not Multica)
 	ChatChannelDeliversFiles bool                 `json:"chat_channel_delivers_files,omitempty"` // server capability: THIS deployment can put a file the agent produced into THIS conversation — the adapter goes back for the bound attachment AND object storage exists to go back to. Absent/false on a server predating it, which is the safe reading: the agent is told to describe its file in words. Never inferred daemon-side from chat_channel_type; see handler.Handler.channelDeliversFiles
@@ -655,7 +656,7 @@ type AgentTaskResponse struct {
 	InitiatorID    string `json:"initiator_id,omitempty"`    // originator user UUID
 	InitiatorName  string `json:"initiator_name,omitempty"`  // originator display name
 	InitiatorEmail string `json:"initiator_email,omitempty"` // originator email
-	Kind           string `json:"kind"`                      // source discriminator: "comment" | "autopilot" | "chat" | "quick_create" | "doc_comment" | "direct" — quick-create remains stable after its result issue is linked
+	Kind           string `json:"kind"`                      // source discriminator: "remote_sop" | "comment" | "autopilot" | "chat" | "quick_create" | "doc_comment" | "direct" — quick-create remains stable after its result issue is linked
 	// Attribution is the resolved accountable-human provenance for this run
 	// (MUL-4302 §9): the source label + precise flag, the initiator (accountable)
 	// and originator refs, the evidence pointer, and lineage. Always present (the
@@ -1245,8 +1246,13 @@ func computeTaskKind(t db.AgentTaskQueue) string {
 	var contextKind struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(t.Context, &contextKind) == nil && contextKind.Type == service.QuickCreateContextType {
-		return "quick_create"
+	if json.Unmarshal(t.Context, &contextKind) == nil {
+		switch contextKind.Type {
+		case service.QuickCreateContextType:
+			return "quick_create"
+		case protocol.TaskKindRemoteSOP:
+			return protocol.TaskKindRemoteSOP
+		}
 	}
 	// Preserve the historical classification for issue-less rows from before
 	// quick-create stored a typed context.
@@ -1801,21 +1807,6 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	if rawMcpConfig, ok := rawFields["mcp_config"]; ok && !bytes.Equal(bytes.TrimSpace(rawMcpConfig), []byte("null")) {
 		mc = append([]byte(nil), rawMcpConfig...)
 	}
-	ce, ceSealed, err := h.sealAgentCustomEnv(wsUUID, ce)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to encrypt agent settings")
-		return
-	}
-	ca, caSealed, err := h.sealAgentCustomArgs(wsUUID, ca)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to encrypt agent settings")
-		return
-	}
-	mc, mcSealed, err := h.sealAgentMcpConfig(wsUUID, mc)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to encrypt agent settings")
-		return
-	}
 
 	// composio_toolkit_allowlist: the JSON field is a list-of-slugs that gets
 	// stored as TEXT[]. We normalise here (lowercase + trim + dedupe) so the
@@ -1893,7 +1884,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := qtx.CreateAgent(r.Context(), db.CreateAgentParams{
+	createParams := db.CreateAgentParams{
 		WorkspaceID:              wsUUID,
 		Name:                     req.Name,
 		Description:              req.Description,
@@ -1906,18 +1897,17 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		PermissionMode:           pgtype.Text{String: perm.mode, Valid: true},
 		MaxConcurrentTasks:       req.MaxConcurrentTasks,
 		OwnerID:                  parseUUID(ownerID),
-		CustomEnv:                ce,
-		CustomArgs:               ca,
-		McpConfig:                mc,
-		CustomEnvSealed:          ceSealed,
-		CustomArgsSealed:         caSealed,
-		McpConfigSealed:          mcSealed,
 		Model:                    pgtype.Text{String: req.Model, Valid: req.Model != ""},
 		ThinkingLevel:            pgtype.Text{String: req.ThinkingLevel, Valid: req.ThinkingLevel != ""},
 		ServiceTier:              pgtype.Text{String: req.ServiceTier, Valid: req.ServiceTier != ""},
 		ConversationStarters:     sp,
 		ComposioToolkitAllowlist: allowlist,
-	})
+	}
+	if err := h.sealAgentCreateParams(&createParams, ce, ca, mc); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to encrypt agent settings")
+		return
+	}
+	created, err := qtx.CreateAgent(r.Context(), createParams)
 	if err != nil {
 		// Active agent names are unique per workspace — return a clear conflict
 		// error so the UI can show the right message instead of a generic 500.
@@ -1947,6 +1937,10 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "failed to attach agent skill")
 			return
 		}
+	}
+	if err := qtx.AddSystemSkillsToAgent(r.Context(), created.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to attach system skills")
+		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to commit agent create")

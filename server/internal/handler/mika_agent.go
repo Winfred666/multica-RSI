@@ -223,6 +223,10 @@ func (h *Handler) resolveMikaAgent(w http.ResponseWriter, r *http.Request, works
 		writeError(w, http.StatusInternalServerError, "failed to save agent access")
 		return db.Agent{}, false, false
 	}
+	if err := qtx.AddSystemSkillsToAgent(r.Context(), created.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to attach system skills")
+		return db.Agent{}, false, false
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to commit agent create")
 		return db.Agent{}, false, false

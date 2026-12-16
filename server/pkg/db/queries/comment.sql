@@ -800,8 +800,8 @@ SELECT EXISTS (
     WHERE issue_id = @issue_id
       AND author_type = 'agent'
       AND author_id = @author_id
-      AND created_at >= @since
-      AND (source_task_id = sqlc.arg('task_id')::uuid OR source_task_id IS NULL)
+      AND type = 'comment'
+      AND (source_task_id = sqlc.arg('task_id')::uuid OR (source_task_id IS NULL AND created_at >= @since))
       AND deleted_at IS NULL
 ) AS commented;
 

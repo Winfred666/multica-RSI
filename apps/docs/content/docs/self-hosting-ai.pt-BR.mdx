@@ -16,7 +16,7 @@ Execute a configuração em um terminal local, fora de uma execução de agente 
 
 ```bash
 # Instalar a CLI + provisionar o servidor auto-hospedado
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash -s -- --with-server
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash -s -- --with-server
 
 # Configurar a CLI para localhost, autenticar e iniciar o daemon
 multica setup self-host
@@ -32,10 +32,10 @@ Aguarde a saída do servidor `✓ Multica server is running and CLI is ready!` a
 ## Alternativa: configuração manual
 
 ```bash
-git clone https://github.com/multica-ai/multica.git
-cd multica
+git clone https://github.com/Winfred666/multica-RSI.git
+cd multica-RSI
 make selfhost
-brew install multica-ai/tap/multica
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash
 multica setup self-host
 ```
 

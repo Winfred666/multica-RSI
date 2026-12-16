@@ -17,7 +17,10 @@ import type {
   Skill,
   SkillSummary,
 } from "@multica/core/types";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
+import { toast } from "sonner";
+import { Switch } from "@multica/ui/components/ui/switch";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -245,6 +248,30 @@ function CreatorCell({ creator }: { creator: MemberWithUser | null }) {
   );
 }
 
+function SystemSkillCell({ row }: { row: SkillRow }) {
+  const { t } = useT("skills");
+  const wsId = useWorkspaceId();
+  const queryClient = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: (isSystemSkill: boolean) =>
+      api.updateSkill(row.skill.id, { is_system_skill: isSystemSkill }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: skillListOptions(wsId).queryKey }),
+    onError: (error) => toast.error(error.message),
+  });
+  return (
+    <span {...rowLinkInteractiveProps}>
+      <Switch
+        size="sm"
+        aria-label={`${t(($) => $.table.system_skill)}: ${row.skill.name}`}
+        checked={row.skill.is_system_skill === true}
+        disabled={!row.canEdit || mutation.isPending}
+        onCheckedChange={(checked) => mutation.mutate(checked)}
+      />
+    </span>
+  );
+}
+
 // Page
 
 export default function SkillsPage() {
@@ -360,6 +387,10 @@ export default function SkillsPage() {
 
     const dir = sortDirection === "asc" ? 1 : -1;
     filtered.sort((a, b) => {
+      const systemOrder =
+        Number(b.skill.is_system_skill === true) -
+        Number(a.skill.is_system_skill === true);
+      if (systemOrder !== 0) return systemOrder;
       if (sortField === "name") {
         return a.skill.name.localeCompare(b.skill.name) * dir;
       }
@@ -394,7 +425,15 @@ export default function SkillsPage() {
         key: "name",
         header: t(($) => $.table.name),
         sortKey: "name",
+        width: 200,
         cell: (row) => <NameCell row={row} />,
+      },
+      {
+        key: "system",
+        header: t(($) => $.table.system_skill),
+        width: 64,
+        core: true,
+        cell: (row) => <SystemSkillCell row={row} />,
       },
       {
         key: "usedBy",

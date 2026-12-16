@@ -5,41 +5,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
 
-func TestPlatformSkillHintsRequireBuiltinIdentity(t *testing.T) {
-	t.Parallel()
-	user := platformSkillFixture()
-	user.BuiltinName = ""
-	hidden := platformSkillFixture()
-	hidden.Content = "---\nname: multica-platform\ndisable-model-invocation: true\n---\n\nHidden contracts."
-	for _, tc := range []struct {
-		name   string
-		skills []SkillContextForEnv
-		want   string
-	}{
-		{name: "builtin", skills: []SkillContextForEnv{platformSkillFixture()}, want: platformSkillName},
-		{name: "user precedes builtin", skills: []SkillContextForEnv{user, platformSkillFixture()}, want: "multica-platform-multica"},
-		{name: "user only", skills: []SkillContextForEnv{user}},
-		{name: "frontmatter alone is not identity", skills: []SkillContextForEnv{{Name: "helper", Content: user.Content}}},
-		{name: "hidden builtin alongside visible user", skills: []SkillContextForEnv{user, hidden}},
-		{name: "hidden builtin only", skills: []SkillContextForEnv{hidden}},
-		{name: "absent"},
-	} {
-		for _, provider := range []string{"claude", "codex", "traecli"} {
-			t.Run(tc.name+"/"+provider, func(t *testing.T) {
-				t.Parallel()
-				brief := buildMetaSkillContent(provider, TaskContextForEnv{IssueID: "issue-platform-identity", AgentSkills: tc.skills})
-				assertPlatformSkillHints(t, provider, brief, tc.want)
-			})
-		}
-	}
+const platformSkillName = "multica-platform"
+
+func platformSkillFixture() SkillContextForEnv {
+	return SkillContextForEnv{Name: platformSkillName, BuiltinName: platformSkillName, Content: "---\nname: multica-platform\n---\n\nPlatform contracts."}
 }
 
-func TestPlatformSkillHintsFollowPreparedDirectories(t *testing.T) {
+func TestPlatformSkillIdentityFollowsPreparedDirectories(t *testing.T) {
 	t.Parallel()
 	for _, provider := range []string{"claude", "traecli"} {
 		for _, phase := range []string{"prepare", "reuse"} {
@@ -96,14 +72,6 @@ func TestPlatformSkillHintsFollowPreparedDirectories(t *testing.T) {
 					if len(visible) != 1 || visible[0].BuiltinName != platformSkillName || task.AgentSkills[0].Name != platformSkillName {
 						t.Fatalf("builtin identity lost or original mutated: prepared=%+v, original=%+v", visible, task.AgentSkills)
 					}
-					brief, err := InjectRuntimeConfig(workDir, provider, prepared)
-					if err != nil {
-						t.Fatal(err)
-					}
-					assertPlatformSkillHints(t, provider, brief, wantSlug)
-					if !strings.Contains(brief, "**"+wantSlug+"**") {
-						t.Fatal("allocated platform skill missing from listing")
-					}
 					data, err := os.ReadFile(filepath.Join(skillsDirPath(workDir, provider), wantSlug, "SKILL.md"))
 					if err != nil || !frontmatterNameIs(string(data), wantSlug) {
 						t.Fatalf("allocated skill = %q, error=%v", data, err)
@@ -116,65 +84,6 @@ func TestPlatformSkillHintsFollowPreparedDirectories(t *testing.T) {
 					}
 				})
 			}
-		}
-	}
-}
-
-// TestPlatformSkillDomainsMatchDescription keeps the brief's recall hint and
-// the skill's description naming the same domains (MUL-9256). The description
-// is guarded against the skill's references in the service package; this
-// closes the last hop, so a reference added there reaches every runtime's brief.
-func TestPlatformSkillDomainsMatchDescription(t *testing.T) {
-	t.Parallel()
-	data, err := os.ReadFile(filepath.Join("..", "..", "service", "builtin_skills", platformSkillName, "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var description string
-	for _, line := range strings.Split(string(data), "\n") {
-		if value, ok := strings.CutPrefix(line, "description: "); ok {
-			description = strings.Trim(value, `"`)
-			break
-		}
-	}
-	_, after, ok := strings.Cut(description, "does not fully cover: ")
-	domains, _, ok2 := strings.Cut(after, ". ")
-	if !ok || !ok2 {
-		t.Fatalf("cannot find the domain list in the description %q; update this parser with the new wording", description)
-	}
-	if domains != platformSkillDomains {
-		t.Errorf("brief domains drifted from the skill description:\n description: %s\n brief:       %s", domains, platformSkillDomains)
-	}
-
-	for _, provider := range []string{"claude", "codex", "traecli"} {
-		brief := buildMetaSkillContent(provider, TaskContextForEnv{IssueID: "issue-platform-domains", AgentSkills: []SkillContextForEnv{platformSkillFixture()}})
-		if !strings.Contains(brief, "does not fully cover — "+platformSkillDomains+" — ") {
-			t.Errorf("%s brief does not list the platform skill's domains", provider)
-		}
-	}
-}
-
-func assertPlatformSkillHints(t *testing.T, provider, brief, slug string) {
-	t.Helper()
-	if slug == "" {
-		for _, unwanted := range []string{"For a Multica platform action this brief does not fully cover", "Before creating sub-issues, read", "says how to tell"} {
-			if strings.Contains(brief, unwanted) {
-				t.Errorf("brief advertised a platform contract without a visible builtin: %q", unwanted)
-			}
-		}
-		return
-	}
-	platformHint := "load the `" + slug + "` skill and open the reference(s)"
-	if provider == "traecli" {
-		platformHint = "read `.traecli/skills/" + slug + "/SKILL.md` and open the reference(s)"
-	}
-	for _, want := range []string{
-		platformHint,
-		"Before creating sub-issues, read `references/sub-issues.md` in the `" + slug + "` skill",
-		"provably reached no other agent (`references/mentions.md` in the `" + slug + "` skill says how to tell)",
-	} {
-		if !strings.Contains(brief, want) {
-			t.Errorf("brief missing platform hint %q", want)
 		}
 	}
 }

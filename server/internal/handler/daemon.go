@@ -3911,6 +3911,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// also being told them, and a run that does not still needs them for
 		// workflow step 3 ("is it already in progress", "is it mine").
 		resp.IssueStatus = issue.Status
+		resp.IssueDescription = &issue.Description.String
 		if issue.AssigneeType.Valid {
 			resp.IssueAssigneeType = issue.AssigneeType.String
 		}

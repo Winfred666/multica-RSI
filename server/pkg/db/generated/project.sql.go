@@ -685,22 +685,25 @@ func (q *Queries) ListProjectProgressIssues(ctx context.Context, arg ListProject
 const listProjects = `-- name: ListProjects :many
 SELECT id, workspace_id, title, description, icon, status, lead_type, lead_id, created_at, updated_at, priority, start_date, due_date, workflow_id, creator_type, creator_id, visibility, archived_at, archived_by_type, archived_by_id, folder_id, lead_agent_id, chat_session_id, description_revision, overview_updated_at, resources_updated_at, checkin_enabled, checkin_interval_seconds, checkin_paused_reason, checkin_last_checked_at, checkin_last_outcome, checkin_last_note, checkin_last_task_id, checkin_last_silent_task_id, checkin_next_at, checkin_last_activity_at, checkin_last_overview_hash, checkin_last_resources_hash, checkin_quiet_hours, checkin_instructions, checkin_daily_time, channel_checkin_user_id FROM project
 WHERE workspace_id = $1
-  AND ($2::text IS NULL OR status = $2)
-  AND ($3::text IS NULL OR priority = $3)
-  AND ($4::boolean OR archived_at IS NULL)
+  AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
+  AND ($3::text IS NULL OR status = $3)
+  AND ($4::text IS NULL OR priority = $4)
+  AND ($5::boolean OR archived_at IS NULL)
 ORDER BY created_at DESC
 `
 
 type ListProjectsParams struct {
-	WorkspaceID     pgtype.UUID `json:"workspace_id"`
-	Status          pgtype.Text `json:"status"`
-	Priority        pgtype.Text `json:"priority"`
-	IncludeArchived bool        `json:"include_archived"`
+	WorkspaceID     pgtype.UUID   `json:"workspace_id"`
+	Ids             []pgtype.UUID `json:"ids"`
+	Status          pgtype.Text   `json:"status"`
+	Priority        pgtype.Text   `json:"priority"`
+	IncludeArchived bool          `json:"include_archived"`
 }
 
 func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]Project, error) {
 	rows, err := q.db.Query(ctx, listProjects,
 		arg.WorkspaceID,
+		arg.Ids,
 		arg.Status,
 		arg.Priority,
 		arg.IncludeArchived,

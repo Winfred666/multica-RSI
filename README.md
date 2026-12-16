@@ -14,22 +14,22 @@ uses to one shared board. Assign issues, run recurring checks in the background,
 diff together — on your own machines or in the cloud. Source-available, self-hostable, no vendor
 lock-in.
 
-[![CI](https://github.com/multica-ai/multica/actions/workflows/ci.yml/badge.svg)](https://github.com/multica-ai/multica/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/multica-ai/multica?style=flat)](https://github.com/multica-ai/multica/releases)
-[![GitHub stars](https://img.shields.io/github/stars/multica-ai/multica?style=flat)](https://github.com/multica-ai/multica/stargazers)
+[![CI](https://github.com/Winfred666/multica-RSI/actions/workflows/ci.yml/badge.svg)](https://github.com/Winfred666/multica-RSI/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Winfred666/multica-RSI?style=flat)](https://github.com/Winfred666/multica-RSI/releases)
+[![GitHub stars](https://img.shields.io/github/stars/Winfred666/multica-RSI?style=flat)](https://github.com/Winfred666/multica-RSI/stargazers)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/W8gYBn226t)
 
 <p align="center">
-  <a href="https://www.star-history.com/multica-ai/multica">
+  <a href="https://www.star-history.com/Winfred666/multica-RSI">
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank&amp;theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank" />
-      <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=rank" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank" />
+      <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=rank" />
     </picture>
     <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending&amp;theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending" />
-      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=multica-ai/multica&amp;type=trending" />
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending&amp;theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending" />
+      <img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=Winfred666/multica-RSI&amp;type=trending" />
     </picture>
   </a>
 </p>
@@ -39,6 +39,10 @@ lock-in.
 **English | [简体中文](README.zh.md) | [日本語](README.ja.md) | [Português (Brasil)](README.pt-BR.md)**
 
 </div>
+
+**Multica-RSI** builds on [Multica](https://github.com/multica-ai/multica). [Run an SoP with a human decision](docs/SOP_SHOWCASE.md), reply directly in issue threads, or edit the system prompt and [import the startup kit](docs/engineering/workspace-packages.md) in workspace settings. For unreleased changes, use `make build` and the CLI at `server/bin/multica` with the web client from the same checkout.
+
+Thanks to the [LINUX DO](https://linux.do/) community for its support.
 
 <p align="center">
   <img src="apps/docs/public/images/docs/workspace-overview.webp" alt="A Multica board where agents and their human teammates are moving work across columns" width="100%">
@@ -172,7 +176,7 @@ Codex, Cursor, and friends. Multica drives them; it doesn't ship them.
 <br/>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.sh | bash -s -- --with-server
+curl -fsSL https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.sh | bash -s -- --with-server
 multica setup self-host
 ```
 
@@ -180,11 +184,11 @@ On Windows, run both steps in PowerShell.
 
 ```powershell
 $env:MULTICA_MODE="with-server"
-irm https://raw.githubusercontent.com/multica-ai/multica/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Winfred666/multica-RSI/main/scripts/install.ps1 | iex
 multica setup self-host
 ```
 
-This pulls the official images from GHCR and requires Docker. See the
+This pulls the Multica-RSI images from GHCR and requires Docker. See the
 [Self-Hosting Guide](SELF_HOSTING.md); if the selected GHCR tag has not been published yet,
 fall back to `make selfhost-build` from a checkout.
 

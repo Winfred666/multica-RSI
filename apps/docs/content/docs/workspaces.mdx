@@ -14,9 +14,11 @@ A workspace is Multica's top-level boundary. Members, issues, projects, agents, 
 | **Work** | Issues, projects, comments, attachments, run history |
 | **Team** | Members, roles, invitations |
 | **Agents** | Agent configuration, skills, runtimes, automations |
-| **Shared settings** | Context, labels, [custom properties](/issues#custom-properties), integrations |
+| **Shared settings** | System prompt, labels, [custom properties](/issues#custom-properties), integrations |
 
-**Context** is provided to every agent in the workspace — the place for team background, product conventions, and long-lived requirements. One-off run requirements belong in the corresponding issue.
+**System prompt**
+
+Plain text supplements the default prompt for all agents. A valid Go template replaces it. Owners and admins can import the startup kit under **Workspace packages**. New agents inherit system skills. Attach skills to existing agents manually.
 
 ## Create a workspace
 
@@ -30,7 +32,7 @@ The creator automatically becomes an `owner`.
 
 ## Change settings
 
-`owner` and `admin` can change the name, icon, description, context, and issue prefix; `member` can only view them.
+`owner` and `admin` can change the name, icon, description, system prompt, and issue prefix; `member` can only view them.
 
 ![Workspace settings: name, context, slug, issue prefix, and the danger zone](/images/docs/workspace-settings.webp)
 

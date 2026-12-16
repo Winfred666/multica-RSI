@@ -2218,6 +2218,9 @@ func isNoteComment(content string) bool {
 // steer names the running turns the author chose: a recipient whose chosen
 // turn is still running receives this comment there instead of a follow-up run.
 func (h *Handler) triggerTasksForComment(ctx context.Context, issue db.Issue, comment db.Comment, parentComment *db.Comment, actorType, actorID, originatorUserID string, suppressAgentIDs []pgtype.UUID, steer commentSteerRequest) ([]CommentTriggerOutcome, bool) {
+	if isRemoteSOPComment(comment.Content) {
+		return h.triggerRemoteSOP(ctx, issue, comment, actorType, actorID, originatorUserID), false
+	}
 	if isNoteComment(comment.Content) {
 		return nil, false
 	}
@@ -2924,7 +2927,7 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 		opts.ThreadCommentID = parentComment.ID
 	}
 
-	if isNoteComment(content) {
+	if isNoteComment(content) || isRemoteSOPComment(content) {
 		return nil, nil
 	}
 

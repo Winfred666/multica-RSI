@@ -78,6 +78,7 @@ func init() {
 	runtimeCmd.GroupID = groupRuntime
 	environmentCmd.GroupID = groupRuntime
 	mcpCmd.GroupID = groupRuntime
+	sopCmd.GroupID = groupRuntime
 
 	// Additional commands
 	authCmd.GroupID = groupAdditional
@@ -112,6 +113,7 @@ func init() {
 	rootCmd.AddCommand(daemonCmd)
 	rootCmd.AddCommand(runtimeCmd)
 	rootCmd.AddCommand(mcpCmd)
+	rootCmd.AddCommand(sopCmd)
 	rootCmd.AddCommand(authCmd)
 	rootCmd.AddCommand(userCmd)
 	rootCmd.AddCommand(loginCmd)
@@ -166,6 +168,11 @@ func main() {
 		var childExit *childExitError
 		if errors.As(err, &childExit) {
 			os.Exit(childExit.code)
+
+		}
+		var sopExit *sopExitError
+		if errors.As(err, &sopExit) {
+			os.Exit(sopExit.code)
 		}
 		if err != errSilent {
 			fmt.Fprintln(os.Stderr, cli.FormatError(err, debugFlag))

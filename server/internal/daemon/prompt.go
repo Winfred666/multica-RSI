@@ -150,44 +150,6 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	}
 	b.WriteString(buildJoinedWakeupsBlock(task.WakeupJoined))
 	b.WriteString(buildProjectWorkflowBlock(task))
-	b.WriteString(buildParentIssueBlock(task))
-	return b.String()
-}
-
-// Keep the read policy here so the cached brief cannot override a resumed
-// session's shorter instruction. Only a parent this session has itself read
-// may be reused: a summary of it, or a parent the child has since moved away
-// from, is not a read. A session may predate the parent block or have lost
-// context, so both forms include the commands (MUL-8441, MUL-10028).
-func buildParentIssueBlock(task Task) string {
-	p := task.ParentIssue
-	if p == nil || p.ID == "" || task.IssueID == "" || task.ChatSessionID != "" {
-		return ""
-	}
-	name := p.ID
-	if p.Identifier != "" {
-		name = p.Identifier
-	}
-	getCmd := "`multica issue get " + p.ID + " --compact --output json`"
-	scanCmd := "`multica issue comment list " + p.ID + " --roots-only --summary --compact --output json`"
-	if task.PriorSessionID != "" && !task.PriorSessionResumeUnavailable {
-		return "[Parent issue]\n" + name + " \"" + p.Title + "\" (" + p.Status + ")\n" +
-			"Reuse context only if you've read this parent in this session and still have that context. Otherwise, or if it appears stale, run both with the opening reads.\n" +
-			getCmd + "\n" + scanCmd + "\n\n"
-	}
-
-	var b strings.Builder
-	b.WriteString("[Parent issue]\n")
-	fmt.Fprintf(&b, "This issue is a sub-issue of %s \"%s\" (status: %s).", name, p.Title, p.Status)
-	b.WriteString(" The discussion that produced this sub-issue — decisions, trade-offs, mockups — lives on the parent; this issue's description is only the part handed to you.\n")
-	// A first-turn issue record replaces this issue's own reads, not the
-	// parent's (MUL-11514).
-	when := "in the same turn as the reads above"
-	if len(task.FirstTurnIssue) > 0 {
-		when = "in your first turn"
-	}
-	fmt.Fprintf(&b, "Read the parent %s: %s, %s, and `multica issue children %s --output json` (what your sibling sub-issues cover). Then expand the parent threads that shaped this sub-issue.\n", when, getCmd, scanCmd, p.ID)
-	b.WriteString("This issue's description defines your scope; the parent is context. If they conflict, ask on this issue instead of picking one.\n\n")
 	return b.String()
 }
 
@@ -447,11 +409,8 @@ func buildWorktreeReplayConflictBlock(files []string) string {
 
 // BuildPrompt constructs the task prompt for an agent CLI.
 // Keep this minimal — detailed instructions live in CLAUDE.md / AGENTS.md
-// injected by execenv.InjectRuntimeConfig. The provider string is threaded
-// through to comment-triggered tasks' per-turn reply template; that template
-// is provider-agnostic AND host-agnostic now (every OS → write a UTF-8 file,
-// post with `--content-file`) because the shell-layer corruption it guards
-// against is not specific to any one provider or host (MUL-2904, #4182).
+// injected by execenv.InjectRuntimeConfig. Completion delivery guidance is
+// shared across providers and does not require an agent-side posting tool call.
 func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 	var opts promptOpts
 	for _, apply := range options {
@@ -497,6 +456,16 @@ func isFreshOpeningGuidanceEligible(task Task, opts promptOpts) bool {
 	return task.IssueID != "" && task.DocID == "" && task.AutopilotRunID == "" && task.QuickCreatePrompt == ""
 }
 
+func buildIssueReadInstruction(task Task, resumed bool) string {
+	if task.IssueDescription == nil || (resumed && task.IssueStateDeltaKnown &&
+		len(task.IssueChangedFields) == 0 && task.IssueStatus != "") {
+		return execenv.BuildIssueStateHint(task.IssueID, task.IssueStatus, task.IssueAssigneeType,
+			task.IssueAssigneeID, task.IssueChangedFields, task.IssueStateDeltaKnown, resumed)
+	}
+	return fmt.Sprintf("Current issue: %s (status: %s; assignee: %s %s)\n\n%s\n\nUse this assignment directly; no startup `issue get` is needed.\n",
+		task.ThreadName, task.IssueStatus, task.IssueAssigneeType, task.IssueAssigneeID, *task.IssueDescription)
+}
+
 func buildPromptBody(task Task, provider string) string {
 	return buildPromptBodyWithOptions(task, provider, promptOpts{})
 }
@@ -508,16 +477,15 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 		// Same opening read as the assignment path: workflow step 2 owns the
 		// catch-up rule and the thread expansion; this line only hands over the
 		// two commands that carry this issue's real id (MUL-10559, MUL-10759).
-		fmt.Fprintf(&b, "Read the issue with `multica issue get %s --compact --output json` and scan comment threads with `multica issue comment list %s --roots-only --summary --compact --output json` in the same turn (workflow step 2). Decide whether the instruction's goal is met; the trigger reports a fact, not business completion. This is an ordinary run with normal result delivery, except where the [WAKEUP] block offers a check-in.\n", task.IssueID, task.IssueID)
+		b.WriteString(buildIssueReadInstruction(task, false))
+		fmt.Fprintf(&b, "Scan comment threads with `multica issue comment list %s --roots-only --summary --compact --output json` (workflow step 2). Decide whether the instruction's goal is met; the trigger reports a fact, not business completion.\n", task.IssueID)
 		if task.WakeupSystemRule != "" {
 			// Platform rules belong to the issue, not to a run; members manage them.
 			fmt.Fprintf(&b, "This wakeup is the platform's sub-issue rule for this issue. Do not try to change or disable it; members manage it on the issue.\n")
 		} else {
 			fmt.Fprintf(&b, "Inspect this configuration with `multica issue wakeup get %s %s --output json`. If recurring work is no longer needed, disable it with `multica issue wakeup disable %s %s`.\n", task.IssueID, task.WakeupID, task.IssueID, task.WakeupID)
 		}
-		if task.TriggerCommentID != "" {
-			b.WriteString(execenv.BuildWakeupReplyInstructions(task.IssueID, task.TriggerCommentID))
-		}
+		b.WriteString(execenv.BuildWakeupReplyInstructions(task.IssueID, task.TriggerCommentID))
 		return b.String()
 	}
 	if task.ChatSessionID != "" {
@@ -567,7 +535,9 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 	// Workflow step 2 owns the catch-up rule, the thread expansion and the flag
 	// mechanics (MUL-6984, MUL-5372); this line only hands over the two
 	// commands that carry this issue's real id (MUL-10559).
-	fmt.Fprintf(&b, "Read the issue with `multica issue get %s --compact --output json` and scan comment threads with `multica issue comment list %s --roots-only --summary --compact --output json` in the same turn (workflow step 2), then complete the task.\n", task.IssueID, task.IssueID)
+	b.WriteString(buildIssueReadInstruction(task, false))
+	fmt.Fprintf(&b, "Scan comment threads with `multica issue comment list %s --roots-only --summary --compact --output json` (workflow step 2).\n", task.IssueID)
+	b.WriteString(execenv.IssueCompletionInstructions)
 	return b.String()
 }
 
@@ -839,10 +809,7 @@ func buildCommentPromptWithOptions(task Task, provider string, opts promptOpts) 
 	// session is warm enough to skip the issue read while treating it as cold
 	// for comments. On anything but a real resume with a server-computed
 	// comparison this renders the unconditional read, byte for byte.
-	b.WriteString(execenv.BuildIssueStateHint(
-		task.IssueID, task.IssueStatus, task.IssueAssigneeType, task.IssueAssigneeID,
-		task.IssueChangedFields, task.IssueStateDeltaKnown, resumed,
-	))
+	b.WriteString(buildIssueReadInstruction(task, resumed))
 	// Comment-reading pointer. Which hint renders is decided by whether this
 	// run actually RESUMES a provider session, and only then by the new-comment
 	// delta — never by the delta alone.

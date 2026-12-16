@@ -26,5 +26,30 @@
     "description": "This workspace doesn't exist or you don't have access.",
     "go_to_workspaces": "Go to my workspaces",
     "sign_in_different": "Sign in as a different user"
+  },
+  "package": {
+    "import_action": "Import workspace",
+    "export_action": "Export workspace",
+    "projects": "Projects",
+    "issues": "Issues",
+    "agents": "Agents",
+    "agents_hint": "Copied agents are inactive and need setup on a new runtime machine.",
+    "skills": "Skills",
+    "system_skills": "System skills",
+    "normal_skills": "Normal skills",
+    "mcps": "MCPs",
+    "plugins": "Plugins",
+    "system_prompt": "System prompt",
+    "replaces_existing": "Replaces existing",
+    "default_source": "Default startup kit. Upload a package to replace it.",
+    "file": "Workspace package (.json)",
+    "loading": "Loading...",
+    "failed": "Could not load the workspace package.",
+    "invalid": "Invalid workspace package.",
+    "imported": "Workspace package imported.",
+    "importing": "Importing...",
+    "unselect_all": "Unselect all",
+    "mcps_hint": "Set up shared MCP servers with the same names in the destination. Their credentials stay here.",
+    "startup_warning": "Only selected skills and instructions will be installed."
   }
 }

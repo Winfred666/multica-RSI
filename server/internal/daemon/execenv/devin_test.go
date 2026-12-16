@@ -26,11 +26,11 @@ func TestDevinPrepareDeliversAndCleansBriefAndSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InjectRuntimeConfig(env.WorkDir, "devin", TaskContextForEnv{IssueID: "11111111-2222-3333-4444-555555555555"}); err != nil {
+	if _, err := InjectRuntimeConfig(env.WorkDir, "devin", TaskContextForEnv{WorkspaceContext: "Workspace startup prompt."}); err != nil {
 		t.Fatal(err)
 	}
 	brief, err := os.ReadFile(briefPath)
-	if err != nil || !strings.Contains(string(brief), original) || !strings.Contains(string(brief), "multica issue comment add") {
+	if err != nil || !strings.Contains(string(brief), original) || !strings.Contains(string(brief), "Workspace startup prompt.") {
 		t.Fatalf("missing brief or repository rules: %q err=%v", brief, err)
 	}
 	skillPath := filepath.Join(workDir, ".devin", "skills", "review-helper", "SKILL.md")

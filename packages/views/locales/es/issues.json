@@ -2429,5 +2429,17 @@
     "banner_unavailable": "{{name}} está en pausa en {{status}} (entorno no disponible)",
     "banner_move_and_start": "Mover a Por hacer e iniciar",
     "banner_move_to_todo": "Mover a Por hacer"
+  },
+  "sop": {
+    "waiting": "En espera",
+    "failed": "Falló",
+    "submit": "Enviar",
+    "answered": "Respondida",
+    "submitting": "Enviando…",
+    "not_queued": "No se pudo poner la respuesta en cola. Comprueba el agente asignado y tus permisos y vuelve a intentarlo.",
+    "submitted": "Enviada. Esperando confirmación del flujo de trabajo.",
+    "source_thread": "Hilo de origen",
+    "loading_context": "Cargando el hilo de origen…",
+    "context_unavailable": "El hilo de origen no está disponible. Abre el enlace de origen."
   }
 }
