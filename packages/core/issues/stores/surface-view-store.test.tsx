@@ -69,6 +69,7 @@ describe("issue surface view store registry", () => {
           surfaces: {
             "workspace:legacy": {
               state: {
+                viewMode: "tree",
                 sortBy: "position",
                 sortDirection: "asc",
                 cardProperties: {
@@ -87,6 +88,7 @@ describe("issue surface view store registry", () => {
             },
             "workspace:custom": {
               state: {
+                viewMode: "table",
                 sortBy: "title",
                 sortDirection: "desc",
                 cardProperties: { description: false },
@@ -102,6 +104,7 @@ describe("issue surface view store registry", () => {
     await flush();
 
     const legacy = getIssueSurfaceViewStore("workspace:legacy").getState();
+    expect(legacy.viewMode).toBe("board");
     expect([legacy.sortBy, legacy.sortDirection]).toEqual([
       "updated_at",
       "desc",
@@ -110,6 +113,7 @@ describe("issue surface view store registry", () => {
     expect(legacy.hiddenStatuses).toEqual(["cancelled"]);
 
     const custom = getIssueSurfaceViewStore("workspace:custom").getState();
+    expect(custom.viewMode).toBe("table");
     expect([custom.sortBy, custom.sortDirection]).toEqual(["title", "desc"]);
     expect(custom.cardProperties.description).toBe(false);
     expect(custom.hiddenStatuses).toEqual(["done"]);
