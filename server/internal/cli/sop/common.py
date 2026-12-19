@@ -77,9 +77,11 @@ def read_config(reference):
         return json.loads(download_config(reference, directory).read_text())
 
 
-def upload_issue_file(reference, content):
+def upload_issue_file(reference, content, *, artifact_key=None):
     content_type = 'application/json' if reference['filename'].endswith('.json') else 'text/html'
     fields = {'issue_id': reference['issue_id']}
+    if artifact_key:
+        fields.update(issue_artifact='sop-state', artifact_key=artifact_key)
     boundary = 'sop-' + uuid.uuid4().hex
     body = b''.join((f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n').encode()
                     for key, value in fields.items())

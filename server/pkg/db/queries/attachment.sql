@@ -3,13 +3,22 @@ WITH inserted AS (
   INSERT INTO attachment (
     id, workspace_id, issue_id, comment_id, chat_session_id, task_id, source_context_id,
     uploader_type, uploader_id, filename, url, content_type, size_bytes,
-    width, height
+    width, height, artifact_revision, artifact_key
   )
   VALUES (
     $1, $2, sqlc.narg(issue_id), sqlc.narg(comment_id), sqlc.narg(chat_session_id), sqlc.narg(task_id), sqlc.narg(source_context_id),
     $3, $4, $5, $6, $7, $8,
-    sqlc.narg(width), sqlc.narg(height)
+    sqlc.narg(width), sqlc.narg(height), sqlc.narg(artifact_revision), sqlc.narg(artifact_key)
   )
+  ON CONFLICT (issue_id, filename) WHERE artifact_revision IS NOT NULL
+  DO UPDATE SET url = excluded.url, size_bytes = excluded.size_bytes,
+    content_type = excluded.content_type, uploader_type = excluded.uploader_type,
+    uploader_id = excluded.uploader_id, created_at = clock_timestamp(),
+    artifact_revision = attachment.artifact_revision + 1, artifact_key = excluded.artifact_key
+  WHERE attachment.workspace_id = excluded.workspace_id
+    AND (excluded.artifact_key IS NULL OR attachment.artifact_key IS DISTINCT FROM excluded.artifact_key)
+    AND attachment.comment_id IS NULL AND attachment.source_context_id IS NULL
+    AND attachment.chat_session_id IS NULL AND attachment.task_id IS NULL
   RETURNING *
 ), bumped_issue AS (
   UPDATE issue
@@ -22,10 +31,20 @@ WITH inserted AS (
   WHERE id IN (SELECT comment_id FROM inserted WHERE comment_id IS NOT NULL)
   RETURNING revision
 )
+-- Artifact writers lock the issue before this statement. Its snapshot still
+-- sees the previous object, which can be removed once the swap commits.
 SELECT inserted.*,
+       COALESCE((SELECT url FROM attachment WHERE id = inserted.id AND inserted.artifact_revision IS NOT NULL), '')::text AS previous_url,
        COALESCE((SELECT revision FROM bumped_issue), 0)::bigint AS issue_revision,
        COALESCE((SELECT revision FROM bumped_comment), 0)::bigint AS comment_revision
-FROM inserted;
+FROM inserted
+UNION ALL
+-- Concurrent resumes may have observed the same old revision. Return the
+-- winner without a revision bump, object write or notification.
+SELECT a.*, ''::text, 0::bigint, 0::bigint
+FROM attachment a
+WHERE a.workspace_id = $2 AND a.issue_id = sqlc.narg(issue_id) AND a.filename = $5
+  AND a.artifact_revision IS NOT NULL AND a.artifact_key = sqlc.narg(artifact_key);
 
 -- name: ListAttachmentsByIssue :many
 SELECT * FROM attachment
@@ -101,6 +120,7 @@ WHERE workspace_id = sqlc.arg(workspace_id)
     AND uploader_id = sqlc.arg(uploader_id)
   ))
   AND comment_id IS NULL
+  AND artifact_revision IS NULL
   AND source_context_id IS NULL
   AND id = ANY(sqlc.arg(attachment_ids)::uuid[]);
 
@@ -124,6 +144,7 @@ issue_id = CASE
   ELSE issue_id
 END
 WHERE issue_id = $2
+  AND artifact_revision IS NULL
   AND source_context_id IS NULL
   AND (
     (comment_id = $1 AND NOT id = ANY(sqlc.arg(attachment_ids)::uuid[]))
@@ -270,6 +291,7 @@ SELECT id FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id = sqlc.arg(issue_id)
   AND comment_id IS NULL
+  AND artifact_revision IS NULL
   AND source_context_id IS NULL
   AND id = ANY(sqlc.arg(attachment_ids)::uuid[])
 ORDER BY id

@@ -1202,6 +1202,7 @@ export const ChatMessagesPageSchema = z.object({
 // `attachmentDownloadPath` shape when `markdown_url` is empty), so the
 // empty-string default does not silently break any persistence path.
 export const AttachmentResponseSchema = z.object({
+  artifact_revision: z.number().int().positive().optional().catch(undefined),
   id: z.string(),
   url: z.string(),
   download_url: z.string(),

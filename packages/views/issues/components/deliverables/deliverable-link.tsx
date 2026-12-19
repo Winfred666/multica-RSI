@@ -7,7 +7,7 @@ import {
   findDeliverableByName,
   type DeliverableFile,
 } from "@multica/core/attachments/deliverables";
-import { issueTimelineOptions } from "@multica/core/issues/queries";
+import { issueAttachmentsOptions, issueTimelineOptions } from "@multica/core/issues/queries";
 import { useWorkspacePaths, type IssueRouteRef } from "@multica/core/paths";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { useNavigation } from "../../../navigation";
@@ -49,51 +49,48 @@ export function useCopyDeliverableLink(
   return issueRef ? copy : undefined;
 }
 
-/** Where a deliverable link's read of the issue timeline stands. */
-export type TimelineReadStatus = "pending" | "ready" | "failed";
+export type DeliverableReadStatus = "pending" | "ready" | "failed";
 
 /**
- * One current read of the issue's timeline for a `/deliverables/<name>` link.
- *
- * The link must name the file as it is now, not as a cached timeline from an
- * earlier visit remembers it: that cache may predate the upload the link was
- * shared for (open v1, upload v2 elsewhere, follow the link), or be empty. The
- * query's loading flag cannot tell, because it is false whenever cached data
- * exists, and with the app's `staleTime: Infinity` mounting does not refetch.
- * So this asks the server once per link, and reports `ready` only when the
- * cache the page renders from (`dataUpdatedAt`, from `useIssueTimeline`) has
- * taken that answer, so `files` built from it already include any new upload.
- *
- * `failed` means the read itself failed: the caller must not conclude that
- * the file is missing.
+ * A link can name a comment upload or an issue artifact. Both queries may
+ * have indefinitely fresh cached data. Wait for the page to render both
+ * server answers before opening a file or reporting it missing.
  */
-export function useFreshTimelineRead(
+export function useFreshDeliverableRead(
   issueId: string,
   name: string | undefined,
-  dataUpdatedAt: number,
-): TimelineReadStatus {
+  timelineUpdatedAt: number,
+  attachmentsUpdatedAt: number,
+): DeliverableReadStatus {
   const qc = useQueryClient();
   const [read, setRead] = useState<{
     key: string;
-    status: "pending" | "done" | "failed";
-    at: number;
+    timelineAt: number;
+    attachmentsAt: number;
+    failed?: boolean;
   } | null>(null);
   const key = name === undefined ? null : `${issueId}\u0000${name}`;
 
   useEffect(() => {
     if (key === null) return;
     let cancelled = false;
-    setRead({ key, status: "pending", at: 0 });
-    // staleTime 0: fetch even when the cache counts as fresh. `retry: 1`
-    // matches the app's default for queries; fetchQuery's own default is none.
-    qc.fetchQuery({ ...issueTimelineOptions(issueId), staleTime: 0, retry: 1 }).then(
+    setRead(null);
+    const timeline = issueTimelineOptions(issueId);
+    const attachments = issueAttachmentsOptions(issueId);
+    Promise.all([
+      qc.fetchQuery({ ...timeline, staleTime: 0, retry: 1 }),
+      qc.fetchQuery({ ...attachments, staleTime: 0, retry: 1 }),
+    ]).then(
       () => {
         if (cancelled) return;
-        const at = qc.getQueryState(issueTimelineOptions(issueId).queryKey)?.dataUpdatedAt ?? 0;
-        setRead({ key, status: "done", at });
+        setRead({
+          key,
+          timelineAt: qc.getQueryState(timeline.queryKey)?.dataUpdatedAt ?? 0,
+          attachmentsAt: qc.getQueryState(attachments.queryKey)?.dataUpdatedAt ?? 0,
+        });
       },
       () => {
-        if (!cancelled) setRead({ key, status: "failed", at: 0 });
+        if (!cancelled) setRead({ key, failed: true, timelineAt: 0, attachmentsAt: 0 });
       },
     );
     return () => {
@@ -101,9 +98,9 @@ export function useFreshTimelineRead(
     };
   }, [qc, issueId, key]);
 
-  if (!read || read.key !== key || read.status === "pending") return "pending";
-  if (read.status === "failed") return "failed";
-  return dataUpdatedAt >= read.at ? "ready" : "pending";
+  if (!read || read.key !== key) return "pending";
+  if (read.failed) return "failed";
+  return timelineUpdatedAt >= read.timelineAt && attachmentsUpdatedAt >= read.attachmentsAt ? "ready" : "pending";
 }
 
 /**
@@ -164,7 +161,7 @@ export function useDeliverableLinkSession(onDone: (() => void) | undefined) {
 
 /**
  * Opens the deliverable a `/deliverables/<name>` link names, once
- * `useFreshTimelineRead` reports a current timeline. Mount inside the issue's
+ * `useFreshDeliverableRead` reports current files. Mount inside the issue's
  * `PreviewSequenceProvider`, so the file opens in the page's viewer with its
  * versions and info panel.
  *
@@ -186,10 +183,10 @@ export function OpenDeliverableOnLoad({
   name: string;
   files: ReadonlyArray<DeliverableFile>;
   /**
-   * From `useFreshTimelineRead`. Only `ready` lets a missing file count as
+   * From `useFreshDeliverableRead`. Only `ready` lets a missing file count as
    * missing; on `failed` the link stays in the address, so reloading retries.
    */
-  read: TimelineReadStatus;
+  read: DeliverableReadStatus;
   onOpenedInViewer: () => void;
   onDone: () => void;
 }) {

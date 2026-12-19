@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/rogpeppe/go-internal/lockedfile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -125,6 +127,13 @@ func RunSOP(ctx context.Context, sop SOP, stateDir, workdir string, args, env []
 	if err := os.MkdirAll(runtimeDir, 0700); err != nil {
 		return err
 	}
+	// Calls sharing this task's engine must see complete modules and the
+	// previous call's published diagram before deciding whether to upload.
+	unlock, err := lockedfile.MutexAt(filepath.Join(stateDir, "engine.lock")).Lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	files, err := sopEngine.ReadDir("sop")
 	if err != nil {
 		return err
@@ -134,12 +143,13 @@ func RunSOP(ctx context.Context, sop SOP, stateDir, workdir string, args, env []
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(runtimeDir, file.Name()), content, 0600); err != nil {
+		path := filepath.Join(runtimeDir, file.Name())
+		if installed, err := os.ReadFile(path); err == nil && bytes.Equal(installed, content) {
+			continue
+		}
+		if err := os.WriteFile(path, content, 0600); err != nil {
 			return err
 		}
-	}
-	if err := os.MkdirAll(stateDir, 0700); err != nil {
-		return err
 	}
 	argv := []string{filepath.Join(runtimeDir, "wrapper.py"), "--sop-dir", sop.Path, "--state-dir", stateDir, "--name", sop.Name, "--"}
 	process := exec.CommandContext(ctx, "python3", append(argv, args...)...)

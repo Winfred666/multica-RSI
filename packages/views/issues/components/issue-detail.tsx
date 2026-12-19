@@ -162,7 +162,7 @@ import {
   OpenDeliverableOnLoad,
   useCopyDeliverableLink,
   useDeliverableLinkSession,
-  useFreshTimelineRead,
+  useFreshDeliverableRead,
 } from "./deliverables/deliverable-link";
 import { useQuery } from "@tanstack/react-query";
 import { useIssueReadState } from "@multica/core/issues/read-state";
@@ -2508,7 +2508,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // calling `/api/attachments/{id}`.
   // The same list is the issue's complete file inventory: it labels each
   // comment file with its comment, independent of the bounded timeline.
-  const { data: issueAttachments, isLoading: issueAttachmentsLoading } = useQuery(issueAttachmentsOptions(id));
+  const { data: issueAttachments, dataUpdatedAt: attachmentsUpdatedAt, isLoading: issueAttachmentsLoading } = useQuery(issueAttachmentsOptions(id));
   const deliverableInventory = useMemo(
     () => deliverableInventoryFromAttachments(issueAttachments ?? []),
     [issueAttachments],
@@ -2923,7 +2923,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     () =>
       new Map(
         deliverableSources
-          .filter((entry) => entry.type === "comment")
+          .filter((entry) => entry.type !== "artifact")
           .map((entry) => [entry.id, entry] as const),
       ),
     [deliverableSources],
@@ -2957,7 +2957,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     onLocate: locateOrigin,
     onCopyLink: copyDeliverableLink,
   });
-  const deliverableLinkRead = useFreshTimelineRead(id, openDeliverable, timelineUpdatedAt);
+  const deliverableLinkRead = useFreshDeliverableRead(id, openDeliverable, timelineUpdatedAt, attachmentsUpdatedAt);
   // A `/deliverables/<name>` link that opened the viewer gives the address
   // back once the reader is done with the file, through the viewer and the
   // overview alike. Viewer sessions the reader opens themselves leave the

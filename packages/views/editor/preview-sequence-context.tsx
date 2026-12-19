@@ -279,7 +279,11 @@ export function PreviewSequenceProvider({
     if (target >= 0) setSession({ ...session, index: target });
   }, [session, step, t]);
 
-  const current = session ? session.items[session.index] : undefined;
+  // Freeze navigation order, but follow revisions of the open issue artifact.
+  const snapshot = session?.items[session.index];
+  const current = snapshot?.attachment?.artifact_revision
+    ? items.find((item) => item.key === snapshot.key) ?? snapshot
+    : snapshot;
   const prevIndex = session ? step(session, session.index, -1, broken) : -1;
   const nextIndex = session ? step(session, session.index, 1, broken) : -1;
 

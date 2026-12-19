@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -99,6 +100,9 @@ type AttachmentResponse struct {
 	// previous site-relative `/api/attachments/<id>/download` link only
 	// resolved when the document origin proxied /api to the API host.
 	MarkdownURL string `json:"markdown_url"`
+	// Only issue artifacts change content at the same attachment ID.
+	ArtifactRevision int64  `json:"artifact_revision,omitempty"`
+	ArtifactKey      string `json:"artifact_key,omitempty"`
 	// Comment origin, set only by the issue attachment list: who posted the
 	// comment this file belongs to, and when. Absent for description files and
 	// for a comment that is gone. Lets the issue's file inventory label every
@@ -184,9 +188,11 @@ func (h *Handler) attachmentToResponse(a db.Attachment, mode attachmentURLMode) 
 		SizeBytes:    a.SizeBytes,
 		CreatedAt:    a.CreatedAt.Time.Format("2006-01-02T15:04:05Z07:00"),
 	}
+	resp.ArtifactRevision = a.ArtifactRevision.Int64
+	resp.ArtifactKey = a.ArtifactKey.String
 	// Installed clients recognize this API shape and fetch private image bytes
 	// with credentials. Keep unbound upload URLs intact for avatar setters.
-	if _, local := h.Storage.(*storage.LocalStorage); local && attachmentIsBound(a) {
+	if _, local := h.Storage.(*storage.LocalStorage); a.ArtifactRevision.Valid || (local && attachmentIsBound(a)) {
 		resp.URL = resp.MarkdownURL
 	}
 	// Only CloudFront mode overrides the stable path here; the presign and proxy
@@ -254,7 +260,8 @@ func (h *Handler) buildMarkdownURL(a db.Attachment, id string) string {
 	relPath := util.AttachmentDownloadPath(id)
 	publicURL := strings.TrimRight(h.cfg.PublicURL, "/")
 
-	if h.storageURLIsPubliclyReadable(a.Url) {
+	// The storage URL changes on each artifact revision, even on a public CDN.
+	if !a.ArtifactRevision.Valid && h.storageURLIsPubliclyReadable(a.Url) {
 		return a.Url
 	}
 
@@ -392,6 +399,8 @@ func (h *Handler) groupChatMessageAttachments(ctx context.Context, workspaceID s
 	return grouped
 }
 
+var sopStateFilename = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,59}-state\.html$`)
+
 // UploadFile — POST /api/upload-file
 
 func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
@@ -447,6 +456,13 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	if ct, ok := extContentTypes[strings.ToLower(path.Ext(header.Filename))]; ok {
 		contentType = ct
 	}
+	artifact := r.FormValue("issue_artifact")
+	if artifact != "" && (artifact != "sop-state" || workspaceID == "" || r.FormValue("issue_id") == "" ||
+		r.FormValue("comment_id") != "" || r.FormValue("chat_session_id") != "" || r.FormValue("task_id") != "" ||
+		len(r.FormValue("artifact_key")) > 64 || !sopStateFilename.MatchString(header.Filename) || !strings.HasPrefix(contentType, "text/html")) {
+		writeError(w, http.StatusBadRequest, "expected an issue-only SoP state diagram")
+		return
+	}
 	// Seek back so the full file is uploaded.
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to read file")
@@ -459,7 +475,8 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Generate a UUIDv7 to use as both the attachment ID and S3 key.
+	// Every upload gets a fresh object key. Replacing an artifact preserves
+	// the existing attachment ID and swaps its object after upload.
 	id, err := uuid.NewV7()
 	if err != nil {
 		slog.Error("failed to generate uuid", "error", err)
@@ -517,6 +534,16 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			// upload still attaches to the issue at once.
 			if uploaderType != "member" || !h.isGuest(r, workspaceID, userID) {
 				params.IssueID = issue.ID
+			}
+		}
+		if artifact != "" {
+			if !params.IssueID.Valid || projectaccess.IsGuestRole(member.Role) {
+				writeError(w, http.StatusForbidden, "cannot publish an issue artifact")
+				return
+			}
+			params.ArtifactRevision = pgtype.Int8{Int64: 1, Valid: true}
+			if key := r.FormValue("artifact_key"); key != "" {
+				params.ArtifactKey = pgtype.Text{String: key, Valid: true}
 			}
 		}
 		if commentID := r.FormValue("comment_id"); commentID != "" {
@@ -623,14 +650,21 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			params.Width = pgtype.Int4{Int32: dimensions.Width, Valid: true}
 			params.Height = pgtype.Int4{Int32: dimensions.Height, Valid: true}
 		}
-		link, err := h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
-		if err != nil {
-			if writeRequestCancellation(w, r, err) {
+		// A concurrent SoP resume can already have published this key.
+		// Reserve the new URL first and store bytes only for a new revision.
+		var link string
+		if params.ArtifactRevision.Valid {
+			link = h.Storage.ObjectURL(key)
+		} else {
+			link, err = h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
+			if err != nil {
+				if writeRequestCancellation(w, r, err) {
+					return
+				}
+				slog.Error("file upload failed", "error", err)
+				writeError(w, http.StatusInternalServerError, "upload failed")
 				return
 			}
-			slog.Error("file upload failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "upload failed")
-			return
 		}
 		params.Url = link
 
@@ -651,7 +685,18 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			att, err = wakeupWrite(h, r, func(q *db.Queries) (db.CreateAttachmentRow, error) {
-				return q.CreateAttachment(r.Context(), params)
+				if params.ArtifactRevision.Valid {
+					if _, err := q.LockIssueForWrite(r.Context(), db.LockIssueForWriteParams{
+						ID: params.IssueID, WorkspaceID: params.WorkspaceID,
+					}); err != nil {
+						return db.CreateAttachmentRow{}, err
+					}
+				}
+				row, err := q.CreateAttachment(r.Context(), params)
+				if err == nil && row.ArtifactRevision.Valid && row.IssueRevision > 0 {
+					_, err = h.Storage.Upload(r.Context(), key, data, contentType, header.Filename)
+				}
+				return row, err
 			})
 		}
 		if err != nil {
@@ -672,15 +717,24 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			slog.Error("failed to create attachment record", "error", err)
+			if params.ArtifactRevision.Valid {
+				writeError(w, http.StatusInternalServerError, "failed to publish issue artifact")
+				return
+			}
 			// S3 upload succeeded but DB record failed — still return the link
 			// so the file is usable. Log the error for investigation.
 		} else {
+			h.deleteS3Object(r.Context(), att.PreviousUrl)
 			h.prewarmAttachmentThumbnail(att.Attachment())
 			if att.IssueRevision > 0 && att.IssueID.Valid {
-				h.publish(protocol.EventIssueAttachmentsChanged, workspaceID, uploaderType, uploaderID, map[string]any{
+				payload := map[string]any{
 					"issue_id":       uuidToString(att.IssueID),
 					"issue_revision": att.IssueRevision,
-				})
+				}
+				if att.ArtifactRevision.Valid {
+					payload["artifact_id"] = uuidToString(att.ID)
+				}
+				h.publish(protocol.EventIssueAttachmentsChanged, workspaceID, uploaderType, uploaderID, payload)
 			}
 			if att.CommentRevision > 0 && att.CommentID.Valid {
 				if comment, loadErr := h.Queries.GetCommentInWorkspace(r.Context(), db.GetCommentInWorkspaceParams{

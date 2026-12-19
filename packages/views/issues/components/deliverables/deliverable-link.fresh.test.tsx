@@ -1,22 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "@testing-library/react";
 import { useMemo } from "react";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient, useQuery } from "@tanstack/react-query";
 import { createQueryClient } from "@multica/core/query-client";
-import { issueKeys } from "@multica/core/issues/queries";
-import { collectDeliverableFiles } from "@multica/core/attachments/deliverables";
+import { issueAttachmentsOptions, issueKeys } from "@multica/core/issues/queries";
+import { collectDeliverableFiles, deliverableInventoryFromAttachments, mergeDeliverableSources } from "@multica/core/attachments/deliverables";
 import type { Attachment, TimelineEntry } from "@multica/core/types";
 import { renderWithI18n } from "../../../test/i18n";
 
 // The real timeline hook and QueryClient defaults (staleTime: Infinity), with
 // the API answer held back so each test decides when the server replies.
-const { listTimelineMock, openAtMock, toastMock } = vi.hoisted(() => ({
+const { listAttachmentsMock, listTimelineMock, openAtMock, toastMock } = vi.hoisted(() => ({
+  listAttachmentsMock: vi.fn(),
   listTimelineMock: vi.fn(),
   openAtMock: vi.fn((_key: string, _options?: { stayOnError?: boolean }) => true),
   toastMock: { success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("@multica/core/api", () => ({ api: { listTimeline: listTimelineMock } }));
+vi.mock("@multica/core/api", () => ({ api: { listTimeline: listTimelineMock, listAttachments: listAttachmentsMock } }));
 vi.mock("@multica/core/realtime", () => ({ useWSEvent: () => {}, useWSReconnect: () => {} }));
 // Comment mutations need a workspace and play no part in reading the timeline.
 vi.mock("@multica/core/issues/mutations", () => {
@@ -38,7 +39,7 @@ vi.mock("../../../editor", () => ({
 }));
 
 import { useIssueTimeline } from "../../hooks/use-issue-timeline";
-import { OpenDeliverableOnLoad, useFreshTimelineRead } from "./deliverable-link";
+import { OpenDeliverableOnLoad, useFreshDeliverableRead } from "./deliverable-link";
 
 const ISSUE = "issue-1";
 const NAME = "report.html";
@@ -92,8 +93,11 @@ function deferred<T>() {
 // What IssueDetail does with a deliverable link, minus the rest of the page.
 function LinkedIssue({ onDone }: { onDone: () => void }) {
   const { timeline, dataUpdatedAt } = useIssueTimeline(ISSUE);
-  const files = useMemo(() => collectDeliverableFiles(timeline), [timeline]);
-  const read = useFreshTimelineRead(ISSUE, NAME, dataUpdatedAt);
+  const attachments = useQuery(issueAttachmentsOptions(ISSUE));
+  const files = useMemo(() => collectDeliverableFiles(mergeDeliverableSources(
+    deliverableInventoryFromAttachments(attachments.data ?? []), timeline,
+  )), [attachments.data, timeline]);
+  const read = useFreshDeliverableRead(ISSUE, NAME, dataUpdatedAt, attachments.dataUpdatedAt);
   return (
     <OpenDeliverableOnLoad
       name={NAME}
@@ -119,6 +123,22 @@ let qc: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks();
   qc = createQueryClient();
+  listAttachmentsMock.mockResolvedValue([]);
+});
+
+it("waits for the current issue artifact even after the empty timeline arrives", async () => {
+  qc.setQueryData(issueKeys.attachments(ISSUE), []);
+  listTimelineMock.mockResolvedValueOnce([]);
+  const reply = deferred<Attachment[]>();
+  listAttachmentsMock.mockReturnValueOnce(reply.promise);
+  const { onDone } = renderLink(qc);
+  await act(async () => {});
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => reply.resolve([
+    { ...attachment("diagram", "c-1"), comment_id: null, artifact_revision: 2 },
+  ]));
+  await vi.waitFor(() => expect(openAtMock).toHaveBeenCalledWith("diagram", { stayOnError: true }));
+  expect(toastMock.error).not.toHaveBeenCalled();
 });
 
 describe("a deliverable link with the issue's timeline already cached", () => {

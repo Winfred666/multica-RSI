@@ -21,9 +21,10 @@ import { api } from "@multica/core/api";
 export function useAttachmentHtmlText(
   attachmentId: string | null | undefined,
   workspaceId?: string | null,
+  artifactRevision?: number,
 ) {
   return useQuery({
-    queryKey: ["attachment-content", attachmentId ?? ""] as const,
+    queryKey: ["attachment-content", attachmentId ?? "", artifactRevision] as const,
     queryFn: () =>
       workspaceId
         ? api.getAttachmentTextContent(attachmentId as string, { workspaceId })

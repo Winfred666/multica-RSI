@@ -2,6 +2,7 @@
 """CLI-owned symbolic SOP runtime; skills supply controller.py and optional config.json."""
 
 import argparse
+import hashlib
 from html import escape
 import importlib.util
 import json
@@ -123,8 +124,8 @@ def validate_package():
     config = ROOT / 'config.json'
     if config.exists():
         value = json.loads(config.read_text())
-        if not isinstance(value, dict) or not isinstance(value.get('DEBUG', False), bool):
-            raise ValueError('config.json DEBUG must be a boolean when provided')
+        if not isinstance(value, dict):
+            raise ValueError('config.json must be an object')
     return SOP_NAME
 
 
@@ -135,8 +136,6 @@ def load_controller():
     controller = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(controller)
     controller.SOP_NAME = name
-    config = ROOT / 'config.json'
-    controller.DEBUG = config.exists() and json.loads(config.read_text()).get('DEBUG') is True
     from sop import Workflow
     if not isinstance(getattr(controller, 'workflow', None), Workflow):
         raise ValueError('Controller must export a Workflow object named workflow')
@@ -163,7 +162,9 @@ def read_state(context, phases=None):
     context['issue_id'] = issue['id']
     context['issue_identifier'] = issue.get('identifier') or issue['id']
     os.environ['MULTICA_ISSUE_ID'] = issue['id']
-    value = issue['metadata'].get(state_key(context))
+    context['artifact_key'] = next((a.get('artifact_key') for a in issue.get('attachments') or []
+                                    if a.get('artifact_revision') and a['filename'] == context['skill'] + '-state.html'), None)
+    value = context['saved_state'] = issue['metadata'].get(state_key(context))
     if value is None:
         return {}
     try:
@@ -187,8 +188,11 @@ def save_state(context, state):
     state['runtime'] = runtime_command()
     state['workdir'] = str(Path.cwd())
     try:
-        multica('metadata', 'set', context['issue_id'], '--key', state_key(context),
-                '--type', 'string', '--value', json.dumps(state, default=str, allow_nan=False, separators=(',', ':')))
+        value = json.dumps(state, default=str, allow_nan=False, separators=(',', ':'))
+        if value != context.get('saved_state'):
+            multica('metadata', 'set', context['issue_id'], '--key', state_key(context),
+                    '--type', 'string', '--value', value)
+            context['saved_state'] = value
     except Exception as error:
         context['state_write_failed'] = True
         raise SOPError('state_write_failed', str(error),
@@ -386,6 +390,7 @@ def transition(args, context, controller):
         result['next_step']['alternatives'] = [callback(choice['instruction'], choice['callback'])
                                                 for choice in alternatives]
     owner = state_owner(workflow, next_phase, context)
+    context['current_owner'] = owner
     if result['accepted'] and owner and 'issue_id' not in owner:
         if workflow.handoff and owner['id'] != context['agent_id'] and not context.get('handoff'):
             workflow.handoff(args, context, owner)
@@ -545,20 +550,14 @@ def compile_preview(controller):
 
 def state_artifact(context, controller, result):
     """Render the static declaration JSON beside the resolved current-state output."""
-    def owner_label(node):
-        try:
-            owner = node.owner(context) if callable(node.owner) else node.owner
-        except KeyError:
-            return '{owner}'
+    def owner_label(owner):
         if not owner:
             return ''
         if 'issue_id' not in owner:
             return owner['name']
         if not owner.get('id'):
             return 'outer:human'
-        name = owner.get('name') or (owner['id'] if '{' in owner['id'] else
-                                     cli('agent', 'get', owner['id'])['name'])
-        return 'outer:' + name
+        return 'outer:' + (owner.get('name') or owner['id'])
 
     preview = compile_preview(controller)
     status = result['status']
@@ -571,15 +570,31 @@ def state_artifact(context, controller, result):
     details = {'issue_id': context['issue_id'], 'sop': controller.SOP_NAME, 'status': status}
     if result.get('error'):
         details.update(failed_state=phase, boundary=assertion.get('boundary'), error=result['error'])
-    current = agent_decision(context.get('output', {}))
+    current = redact(agent_decision(context.get('output', {})))
+    finished = result.get('finished') or status == 'quitted'
+    caller = os.environ.get('MULTICA_AGENT_NAME') or context.get('agent_id') or 'Caller'
+    owner = 'None' if finished else redact(owner_label(context.get('current_owner')) or caller)
+    instruction = current.get('instruction', '').removeprefix(f'You are in SOP state "{status}". ')
+    choices = current.get('next_step', [])
+    step = choices[0] if choices else {}
+    next_step = 'None' if finished else step.get('instruction') or instruction
+    summary = ('<header><h1>' + escape(controller.SOP_NAME) + '</h1>'
+               '<p><strong>State</strong> ' + escape(status) + ' &nbsp; <strong>Owner</strong> ' + escape(owner) + '</p>'
+               '<p><strong>Next step</strong> ' + escape(next_step) + '</p>')
+    if step.get('command'):
+        summary += '<pre>' + escape(step['command']) + '</pre>'
+    if instruction and instruction != next_step and not finished:
+        summary += '<p>' + escape(instruction) + '</p>'
+
     quote = json.dumps
     diagram = 'digraph workflow {\nrankdir=LR; bgcolor="transparent";\nnode [shape=box];\n'
     for key, value in preview['nodes'].items():
         label = escape(value['name'])
         if value['kind'] == 'state':
-            owner = owner_label(controller.workflow.states[key])
-            if owner:
-                label += '<BR/><FONT POINT-SIZE="10">' + escape(owner) + '</FONT>'
+            declared = controller.workflow.states[key].owner
+            name = owner if key == phase else owner_label(declared if not callable(declared) else None)
+            if name:
+                label += '<BR/><FONT POINT-SIZE="10">' + escape(redact(name)) + '</FONT>'
         attributes = ['id=' + quote('state_' + key), 'label=<' + label + '>']
         if value['kind'] == 'action':
             attributes += ['shape=plain', 'style=""', 'fontsize=12']
@@ -601,20 +616,23 @@ def state_artifact(context, controller, result):
     payload = json.dumps(redact(data), separators=(',', ':')).replace('<', '\\u003c')
     return ('<!doctype html><html lang="en"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + escape(controller.SOP_NAME) + '</title>'
-            '<style>body{font:15px system-ui;margin:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:auto}'
-            '.diagram{margin:0;max-width:100%;overflow-x:auto}.diagram svg{display:block;max-width:none;margin:auto}'
+            '<style>body{font:15px/1.5 system-ui;margin:16px;color:#0f172a;overflow-wrap:anywhere}'
+            'header{background:#f1f5f9;border-radius:8px;padding:12px 16px}h1{font-size:18px;margin:0}'
+            'p,pre{margin:6px 0}pre{white-space:pre-wrap;overflow-x:auto}header pre{color:#1d4ed8}'
+            '.diagram{margin:20px 0;max-width:100%;overflow-x:auto}.diagram svg{display:block;max-width:none;margin:auto}'
             '@media(orientation:landscape){.diagram{overflow-x:hidden}.diagram svg{max-width:100%;height:auto}}'
-            '[role="button"]{cursor:pointer}h1{font-size:18px}</style>'
+            '[role="button"],summary{cursor:pointer}h2{font-size:16px}</style>'
+            + summary + '</header>'
             '<div class="diagram" id="workflow">' + graph_svg(diagram, 'workflow_graph') + '</div>'
-            '<h1>' + escape(controller.SOP_NAME) + '</h1><h2 id="current-heading" hidden>Resolved current state</h2><pre id="current" hidden>'
-            + escape(json.dumps(redact(current), indent=2)) + '</pre>'
+            '<details><summary>Resolved current state</summary><pre id="current">'
+            + escape(json.dumps(current, indent=2)) + '</pre></details>'
             '<h2>Static template</h2><pre id="detail" aria-live="polite"></pre>'
             '<h2 id="action-heading" hidden>Resolved action output</h2><pre id="action" hidden></pre>'
             '<pre id="metadata">' + escape(json.dumps(redact(details), indent=2)) + '</pre>'
             '<script id="sop-data" type="application/json">' + payload + '</script>'
             '<script>'
-            'const data=JSON.parse(document.getElementById("sop-data").textContent),detail=document.getElementById("detail"),action=document.getElementById("action"),current=document.getElementById("current"),currentHeading=document.getElementById("current-heading");'
-            'const show=(name,clicked=true)=>{current.hidden=currentHeading.hidden=!clicked||name!==' + quote(phase) + ';detail.textContent=JSON.stringify(data.template.nodes[name],null,2);'
+            'const data=JSON.parse(document.getElementById("sop-data").textContent),detail=document.getElementById("detail"),action=document.getElementById("action");'
+            'const show=name=>{detail.textContent=JSON.stringify(data.template.nodes[name],null,2);'
             'action.hidden=!data.actions[name];document.getElementById("action-heading").hidden=action.hidden;'
             'action.textContent=data.actions[name]?JSON.stringify(data.actions[name],null,2):""};'
             'for(const name of Object.keys(data.template.nodes)){'
@@ -622,7 +640,7 @@ def state_artifact(context, controller, result):
             'node.setAttribute("tabindex","0");node.setAttribute("role","button");'
             'node.onclick=()=>show(name);node.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){'
             'event.preventDefault();show(name)}}}'
-            'show(' + quote(phase if phase in preview['nodes'] else preview['initial']) + ',false);'
+            'show(' + quote(phase if phase in preview['nodes'] else preview['initial']) + ');'
             '</script></html>')
 
 
@@ -638,21 +656,25 @@ def publish_artifacts(context, controller, result):
     if not controller:
         return
     shifted = result.get('state_changed') or result.get('finished')
-    if not (shifted or result.get('error') or
-            result.get('accepted') and context['argv'] and context['argv'][0] != 'init'):
+    # A bare call or explicit init resolves the current state again after a
+    # handoff. It must not replay the controller's report comments.
+    resume = getattr(context.get('args'), 'event', None) == 'init'
+    if shifted or resume and (result.get('ok') or result.get('status') in ('error', 'blocked')):
+        try:
+            # Compare with the last successful publication before running Graphviz.
+            # A new task refreshes the diagram even if its guidance is identical.
+            inputs = [os.environ.get('MULTICA_TASK_ID'), context.get('agent_id'), os.environ.get('MULTICA_AGENT_NAME'),
+                      context.get('current_owner'), result['status'], context.get('output')]
+            key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+            if context.get('artifact_key') != key:
+                upload_issue_file({'issue_id': context['issue_id'], 'filename': controller.SOP_NAME + '-state.html'},
+                                  state_artifact(context, controller, result), artifact_key=key)
+        except Exception as error:
+            print(redact('State diagram update failed: ' + str(error)), file=sys.stderr)
+    if result.get('error') or not hasattr(controller, 'artifacts') or not (shifted or result.get('accepted') and not resume):
         return
     try:
-        config = ROOT / 'config.json'
-        if config.exists():
-            upload_issue_file({'issue_id': context['issue_id'], 'filename': controller.SOP_NAME + '-config.json'},
-                                    config.read_text())
-        artifacts = {}
-        # In DEBUG mode, update the controller workflow's state chart artifact on every state shift.
-        if controller.DEBUG and shifted:
-            upload_issue_file({'issue_id': context['issue_id'], 'filename': controller.SOP_NAME + '-state.html'},
-                                    state_artifact(context, controller, result))
-        if not result.get('error') and hasattr(controller, 'artifacts'):
-            artifacts.update(controller.artifacts({**context, 'cli': multica, 'error': SOPError}))
+        artifacts = controller.artifacts({**context, 'cli': multica, 'error': SOPError})
         parent = reply_parent(context)
         for filename, content in artifacts.items():
             write_artifact({'issue_id': context['issue_id'], 'filename': filename}, content, parent)

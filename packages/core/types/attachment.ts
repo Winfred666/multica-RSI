@@ -3,6 +3,8 @@ export interface Attachment {
   workspace_id: string;
   issue_id: string | null;
   comment_id: string | null;
+  /** Present only for issue artifacts updated in place. */
+  artifact_revision?: number;
   /**
    * Origin of a comment file, from the issue attachment list only: the
    * comment's author and time. Absent on description files, on other
