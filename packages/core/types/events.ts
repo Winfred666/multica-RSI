@@ -173,6 +173,7 @@ export interface IssueLabelsChangedPayload {
 }
 
 export interface IssueAttachmentsChangedPayload {
+  artifact_id?: string;
   issue_id: string;
   issue_revision?: number;
 }

@@ -267,7 +267,7 @@ export function PreviewSequenceProvider({
     ? docked.items[docked.index]?.key
     : undefined;
   const value = useMemo(() => ({ openAt, activeKey }), [openAt, activeKey]);
-  const shared = { describeItem, onOpenOverview, onClosed, openAt, infoOpen, setInfoOpen };
+  const shared = { liveItems: items, describeItem, onOpenOverview, onClosed, openAt, infoOpen, setInfoOpen };
   return (
     <PreviewSequenceContext.Provider value={value}>
       {children}
@@ -285,8 +285,9 @@ function isDocument(item: ImageSequenceItem) {
 }
 
 function SessionViewer({
-  session, setSession, dock, covered, describeItem, onOpenOverview, onClosed, openAt, infoOpen, setInfoOpen,
+  liveItems, session, setSession, dock, covered, describeItem, onOpenOverview, onClosed, openAt, infoOpen, setInfoOpen,
 }: Pick<Parameters<typeof PreviewSequenceProvider>[0], "describeItem" | "onOpenOverview" | "onClosed"> & {
+  liveItems: readonly ImageSequenceItem[];
   session: Session;
   infoOpen: boolean;
   setInfoOpen: Dispatch<SetStateAction<boolean>>;
@@ -303,8 +304,12 @@ function SessionViewer({
   const files = session.items;
   const split = !!dock;
   const items = useMemo(() => split ? files.filter(isDocument) : files, [files, split]);
-  const current = files[session.index]!;
-  const index = dock ? items.indexOf(current) : session.index;
+  const selected = files[session.index]!;
+  const index = dock ? items.indexOf(selected) : session.index;
+  // Keep navigation stable while a published diagram changes in place.
+  const current = selected.attachment?.artifact_revision
+    ? liveItems.find((item) => item.key === selected.key) ?? selected
+    : selected;
   const select = useCallback((next: number) => {
     const item = files[next]!;
     if (dock && !isDocument(item)) return openAt(item.key);

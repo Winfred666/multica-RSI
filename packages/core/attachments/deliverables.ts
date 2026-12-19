@@ -1,9 +1,8 @@
 /**
  * Issue deliverables — the files an issue as a whole has produced (MUL-7649).
  *
- * A deliverable file is something uploaded in a comment. Attachments on the
- * issue description are inputs (the brief, reference material), not output,
- * so they never count.
+ * Comments and explicitly published issue artifacts supply deliverables.
+ * Ordinary description attachments are inputs and never count.
  *
  * Re-uploading a file under the same name and type is a new VERSION of that
  * file, not another deliverable: agents iterate on a report or a screenshot
@@ -19,7 +18,9 @@
 import type { TimelineEntry } from "../types";
 import type { Attachment } from "../types/attachment";
 
-/** The part of a timeline comment this module reads. */
+type DeliverableSource = TimelineEntry | (Omit<TimelineEntry, "type"> & { type: "artifact" });
+
+/** The fields used to collect files from a deliverable source. */
 export interface DeliverableSourceComment {
   id: string;
   type?: string;
@@ -31,9 +32,9 @@ export interface DeliverableSourceComment {
 export interface DeliverableFile {
   /** Identity shared by every version: normalized content type + filename. */
   key: string;
-  /** Every upload of this file, oldest first. Never empty. */
+  /** Immutable uploads in time order, followed by the live artifact if present. */
   versions: Attachment[];
-  /** The newest upload — what lists show and open. */
+  /** The current file to display and open. */
   latest: Attachment;
 }
 
@@ -75,7 +76,7 @@ export function collectDeliverableFiles(
 
   for (const comment of comments) {
     if (!comment || comment.deleted_at) continue;
-    if (comment.type !== undefined && comment.type !== "comment") continue;
+    if (comment.type !== undefined && comment.type !== "comment" && comment.type !== "artifact") continue;
     for (const attachment of comment.attachments ?? []) {
       if (!attachment?.id || seen.has(attachment.id)) continue;
       seen.add(attachment.id);
@@ -88,7 +89,12 @@ export function collectDeliverableFiles(
 
   const files: DeliverableFile[] = [];
   for (const [key, versions] of byKey) {
-    versions.sort(compareUploadOrder);
+    // A same-named snapshot cannot take over a live artifact's link.
+    versions.sort((a, b) => {
+      if (a.artifact_revision && !b.artifact_revision) return 1;
+      if (b.artifact_revision && !a.artifact_revision) return -1;
+      return compareUploadOrder(a, b);
+    });
     files.push({ key, versions, latest: versions[versions.length - 1]! });
   }
   return files.sort((a, b) => compareUploadOrder(b.latest, a.latest));
@@ -97,8 +103,8 @@ export function collectDeliverableFiles(
 /**
  * The deliverable a "latest version" link names: the file called `filename`,
  * compared after trimming like `deliverableKey` does. A name uploaded under
- * two content types is two deliverables; the link means whichever was
- * uploaded most recently. `files` is newest first, so that is the first match.
+ * two content types can have two deliverables. A live artifact owns its
+ * link, otherwise take the newest upload.
  */
 export function findDeliverableByName(
   files: ReadonlyArray<DeliverableFile>,
@@ -106,7 +112,8 @@ export function findDeliverableByName(
 ): DeliverableFile | undefined {
   const name = (filename ?? "").trim();
   if (!name) return undefined;
-  return files.find((file) => (file.latest.filename ?? "").trim() === name);
+  const matches = files.filter((file) => (file.latest.filename ?? "").trim() === name);
+  return matches.find((file) => file.latest.artifact_revision) ?? matches[0];
 }
 
 /**
@@ -126,38 +133,35 @@ export function findDeliverableVersion(
   return undefined;
 }
 
-/**
- * The issue's complete file inventory as comment entries, built from the
- * issue attachment list, which carries every comment file with its comment's
- * author and time. A file without that origin (description, older server)
- * contributes nothing; the loaded timeline still supplies its own comments.
- */
+/** Issue artifacts have no comment to locate. Other files need a live origin. */
 export function deliverableInventoryFromAttachments(
   attachments: readonly Attachment[],
-): TimelineEntry[] {
-  const comments = new Map<string, { entry: TimelineEntry; files: Attachment[] }>();
-  for (const attachment of attachments) {
-    const { comment_id: id, comment_author_type: actorType, comment_author_id: actorId, comment_created_at: createdAt } = attachment;
-    if (!id || !actorType || !actorId || !createdAt) continue;
-    let comment = comments.get(id);
-    if (!comment) {
-      const files: Attachment[] = [];
-      comment = {
-        entry: { type: "comment", id, actor_type: actorType, actor_id: actorId, created_at: createdAt, attachments: files },
-        files,
-      };
-      comments.set(id, comment);
+): DeliverableSource[] {
+  const sources = new Map<string, DeliverableSource & { attachments: Attachment[] }>();
+  for (const file of attachments) {
+    if (file.artifact_revision && file.issue_id && !file.comment_id) {
+      sources.set(file.id, {
+        type: "artifact", id: file.id, actor_type: file.uploader_type,
+        actor_id: file.uploader_id, created_at: file.created_at, attachments: [file],
+      });
+      continue;
     }
-    comment.files.push(attachment);
+    const { comment_id: id, comment_author_type: actorType, comment_author_id: actorId, comment_created_at: createdAt } = file;
+    if (!id || !actorType || !actorId || !createdAt) continue;
+    const comment = sources.get(id);
+    if (comment) comment.attachments.push(file);
+    else sources.set(id, {
+      type: "comment", id, actor_type: actorType, actor_id: actorId, created_at: createdAt, attachments: [file],
+    });
   }
-  return [...comments.values()].map(({ entry }) => entry);
+  return [...sources.values()];
 }
 
 /** Live comments override inventory metadata, including tombstones. */
 export function mergeDeliverableSources(
-  inventory: readonly TimelineEntry[],
+  inventory: readonly DeliverableSource[],
   timeline: readonly TimelineEntry[],
-): TimelineEntry[] {
+): DeliverableSource[] {
   const comments = new Map(inventory.map((entry) => [entry.id, entry]));
   for (const entry of timeline) {
     if (entry.type === "comment") comments.set(entry.id, entry);

@@ -44,7 +44,8 @@ args = sys.argv[1:]
 if os.environ.get('SOP_TEST_CLI_FAIL'):
     sys.exit('Metadata service unavailable')
 if args[:2] == ['issue', 'get']:
-    print(json.dumps({'id': args[2], 'metadata': store.get(args[2], {})}))
+    print(json.dumps({'id': args[2], 'metadata': store.get(args[2], {}),
+                      'attachments': json.loads(os.environ.get('SOP_TEST_ATTACHMENTS', '[]'))}))
 elif args[:2] == ['issue', 'assign']:
     print('{}')
 else:
@@ -170,25 +171,53 @@ workflow = Workflow(
             wrapper.render_addressed_state(context, {'instruction': 'Choose.'})
             post.assert_called_with('destination', '/note Check the budget.\n\n[Question](/lab/issues/LAB-12#comment-question)', 'parent')
 
-    def test_package_configuration_and_template_without_debug_document(self):
-        self.assertEqual(self.run_sop('--validate')['status'], 'valid')
-        self.assertFalse((self.package / 'DEBUG.md').exists())
-        (self.package / 'config.json').write_text('{"DEBUG": "false"}')
-        self.assertIn('DEBUG must be a boolean', self.run_sop('--validate', valid=False)['error'])
-        spec = importlib.util.spec_from_file_location('protocol_wrapper', self.engine / 'wrapper.py')
-        wrapper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(wrapper)
-        wrapper.ROOT, wrapper.STATE_DIR, wrapper.SOP_NAME = self.package, self.state_dir, self.skill_name()
+    def test_package_configuration(self):
+        (self.package / 'config.json').write_text('[]')
+        self.assertIn('config.json must be an object', self.run_sop('--validate', valid=False)['error'])
         (self.package / 'config.json').write_text('{}')
         self.assertEqual(self.run_sop('--validate')['status'], 'valid')
-        self.assertFalse(wrapper.load_controller().DEBUG)
-        (self.package / 'config.json').unlink()
-        self.assertEqual(self.run_sop('--validate')['status'], 'valid')
-        self.assertFalse(wrapper.load_controller().DEBUG)
-        with patch.object(wrapper, 'upload_issue_file') as publish:
-            wrapper.publish_artifacts({'issue_id': 'fixture-issue'}, wrapper.load_controller(),
-                                      {'state_changed': True})
-        publish.assert_not_called()
+
+    def test_diagram_follows_handoff_and_same_phase_resume_without_debug(self):
+        with patch.dict(os.environ, self.env, clear=True):
+            import common
+            spec = importlib.util.spec_from_file_location('protocol_wrapper', self.engine / 'wrapper.py')
+            wrapper = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(wrapper)
+            wrapper.ROOT, wrapper.STATE_DIR, wrapper.SOP_NAME = self.package, self.state_dir, self.skill_name()
+            with patch.object(common, 'request') as request, patch('sys.stdout', new=io.StringIO()):
+                os.environ.update(MULTICA_AGENT_ID='author', MULTICA_AGENT_NAME='Writer', MULTICA_TASK_ID='first')
+                self.assertEqual(wrapper.main([]), 0)
+                self.assertEqual(wrapper.main(['submit', '--reviewer-id', 'peer', '--reviewer-name', 'A & B',
+                                               '--summary', 'Review draft']), 0)
+                os.environ.update(MULTICA_AGENT_ID='peer', MULTICA_AGENT_NAME='A & B', MULTICA_TASK_ID='second')
+                self.assertEqual(wrapper.main(['--issue', 'fixture-issue']), 0)
+                key = request.call_args.args[1].split(b'name="artifact_key"\r\n\r\n')[1].split(b'\r\n')[0].decode()
+                os.environ['SOP_TEST_ATTACHMENTS'] = json.dumps([{
+                    'filename': 'fixture-sop-state.html', 'artifact_revision': 3, 'artifact_key': key}])
+                with patch.object(wrapper, 'graph_svg') as graph, patch.dict(os.environ, SOP_TEST_WRITE_FAIL='1'):
+                    self.assertEqual(wrapper.main([]), 0)
+                    self.assertEqual(wrapper.main(['init']), 0)
+                    graph.assert_not_called()
+                self.assertEqual(wrapper.main(['--help']), 0)
+                os.environ['MULTICA_TASK_ID'] = 'third'
+                self.assertEqual(wrapper.main([]), 0)
+                self.assertEqual(wrapper.main(['accept']), 0)
+        self.assertEqual(request.call_count, 5)
+        self.assertFalse(list(self.root.rglob('*.html')))
+        for call, status, owner, step in zip(request.call_args_list,
+                ['ready', 'review', 'review', 'review', 'FINISHED'], ['Writer', 'A &amp; B', 'A &amp; B', 'A &amp; B', 'None'],
+                ['submit', 'accept', 'accept', 'accept', '<strong>Next step</strong> None']):
+            path, body, _ = call.args
+            self.assertEqual(path, '/api/upload-file')
+            visible = body.decode().split('<svg', 1)[0]
+            self.assertIn('name="issue_artifact"\r\n\r\nsop-state', visible)
+            self.assertIn('filename="fixture-sop-state.html"', visible)
+            self.assertIn('<strong>State</strong> ' + status, visible)
+            self.assertIn('<strong>Owner</strong> ' + owner, visible)
+            self.assertIn(step, visible)
+            if status == 'review':
+                self.assertIn('Review draft', visible)
+        self.assertFalse(self.state())
 
     def test_dependencies_install_when_missing_and_report_install_failure(self):
         spec = importlib.util.spec_from_file_location('protocol_wrapper', self.engine / 'wrapper.py')
@@ -236,13 +265,15 @@ workflow = Workflow(
 )
 ''')
         self.run_sop('--help', json_output=False)
-        self.run_sop()
         self.assertEqual((binaries / 'installs').read_text().splitlines(), ['graphviz', 'bubblewrap'])
+        # Automatic rendering fails independently of the controller action.
+        self.assertEqual(self.run_sop()['status'], 'start')
+        self.assertEqual((binaries / 'installs').read_text().splitlines(), ['graphviz', 'bubblewrap', 'graphviz'])
         failed = self.run_sop('install', valid=False)
         self.assertEqual(failed['error']['code'], 'dependency_install_failed')
         self.assertIn('installation refused', failed['error']['message'])
         self.assertIn('Resolve the installation error for graphviz', failed['instruction'])
-        self.assertEqual((binaries / 'installs').read_text().splitlines(), ['graphviz', 'bubblewrap', 'graphviz'])
+        self.assertEqual((binaries / 'installs').read_text().splitlines(), ['graphviz', 'bubblewrap', 'graphviz', 'graphviz'])
         self.assertEqual(failed['status'], 'start')
         (binaries / 'fail').unlink()
         installer.rename(binaries / 'winget')
@@ -457,7 +488,8 @@ workflow = Workflow(
         self.assertEqual(self.run_sop(valid=False)['error']['code'], 'cli_error')
         self.env.pop('SOP_TEST_CLI_FAIL')
         self.env['SOP_TEST_WRITE_FAIL'] = '1'
-        self.assertEqual(self.run_sop(valid=False)['error']['code'], 'state_write_failed')
+        self.assertEqual(self.run_sop('submit', '--reviewer-id', 'peer', '--reviewer-name', 'Peer',
+                                      '--summary', 'Check it', valid=False)['error']['code'], 'state_write_failed')
         self.assertEqual(self.run_sop('quit', valid=False)['error']['code'], 'state_write_failed')
         self.assertEqual(self.metadata.read_bytes(), saved)
         self.env.pop('SOP_TEST_WRITE_FAIL')
@@ -529,6 +561,8 @@ workflow = Workflow(
             self.assertIn(b'name="issue_id"\r\n\r\ninstaller', uploads[-1])
         self.assertEqual(posts[0]['attachment_ids'], ['first'])
         self.assertEqual(posts[1]['attachment_ids'], ['replacement'])
+        for body in uploads:
+            self.assertNotIn(b'name="issue_artifact"', body)
         for body in uploads[:-1]:
             self.assertIn(b'Content-Type: application/json', body)
             self.assertIn(b'name="issue_id"\r\n\r\ninstaller', body)
@@ -561,7 +595,7 @@ workflow = Workflow(
         wrapper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(wrapper)
         wrapper.ROOT, wrapper.STATE_DIR, wrapper.SOP_NAME = self.package, self.state_dir, self.skill_name()
-        (self.package / 'config.json').write_text('{"DEBUG": true}')
+        (self.package / 'config.json').write_text('{"setting": true}')
         controller = wrapper.load_controller()
         def forbidden(*args):
             self.fail('Static compilation evaluated a runtime hook')
@@ -596,7 +630,7 @@ workflow = Workflow(
                    'action_outputs': {'publish': {'this_round_reply_guidance': 'Published report.'}}}
         with patch.object(wrapper, 'upload_issue_file') as upload:
             wrapper.publish_artifacts(context, controller, {'status': 'review', 'state_changed': True})
-        self.assertEqual(json.loads(upload.call_args_list[0].args[1]), {'DEBUG': True})
+        upload.assert_called_once()
         reference, html = upload.call_args.args
         self.assertEqual(reference['filename'], 'fixture-sop-state.html')
         data = json.loads(html.split('<script id="sop-data" type="application/json">', 1)[1].split('</script>', 1)[0])

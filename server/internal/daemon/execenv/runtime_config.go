@@ -590,7 +590,7 @@ func renderStartupPrompt(provider string, ctx TaskContextForEnv) (string, error)
 	if err != nil {
 		return "", err
 	}
-	ctx.AgentSkills = modelVisibleSkills(ctx.AgentSkills)
+	ctx.AgentSkills = briefSkills(ctx.AgentSkills)
 	data := struct {
 		TaskContextForEnv
 		OS       string

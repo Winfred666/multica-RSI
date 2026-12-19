@@ -177,7 +177,7 @@ function OverviewBody({
     const byComment = new Map<string, FileGroup>();
     for (const file of files) {
       if (filter !== "all" && categoryByKey.get(file.key) !== filter) continue;
-      const commentId = file.latest.comment_id ?? "";
+      const commentId = file.latest.comment_id ?? file.latest.id;
       let group = byComment.get(commentId);
       if (!group) {
         group = { commentId, comment: commentById.get(commentId), files: [] };
@@ -315,9 +315,10 @@ function CommentGroup({
   const actorId = group.comment?.actor_id ?? first.uploader_id;
   const name = group.comment?.actor_name ?? getActorName(actorType, actorId);
   const at = group.comment?.created_at ?? first.created_at;
+  const heading = first.artifact_revision ? name : t(($) => $.deliverables.group_comment_by, { name });
 
   return (
-    <section aria-label={t(($) => $.deliverables.group_comment_by, { name })}>
+    <section aria-label={heading}>
       <div className="mb-3 flex items-center gap-2">
         <ActorAvatar
           actorType={actorType}
@@ -328,7 +329,7 @@ function CommentGroup({
           profileLink={false}
         />
         <h2 className="min-w-0 truncate text-body font-medium">
-          {t(($) => $.deliverables.group_comment_by, { name })}
+          {heading}
         </h2>
         <span
           className="shrink-0 text-caption text-muted-foreground"

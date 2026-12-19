@@ -190,6 +190,7 @@ export type PreviewSource =
 // `attachmentId === null` signals URL-only mode (download falls back to
 // `openExternal`, text rendering branches are unreachable by the gate).
 interface PreviewState {
+  artifactRevision?: number;
   filename: string;
   contentType: string;
   mediaUrl: string;
@@ -232,6 +233,7 @@ function normalize(source: PreviewSource): PreviewState {
       contentType: source.attachment.content_type,
       mediaUrl: resolvePreviewMediaUrl(source.attachment),
       attachmentId: source.attachment.id,
+      artifactRevision: source.attachment.artifact_revision,
       workspaceId: source.attachment.workspace_id || null,
       sizeBytes: source.attachment.size_bytes,
       kind: getPreviewKind(
@@ -1110,6 +1112,7 @@ function PreviewPanel({
   const copyContent = useAttachmentHtmlText(
     canCopyText ? state.attachmentId : null,
     state.workspaceId,
+    state.artifactRevision,
   );
   const handleCopyText = async () => {
     if (!copyContent.data || copyContent.isError) return;
@@ -2181,6 +2184,7 @@ function PreviewContent({
     case "html":
       return (
         <TextBackedPreview
+          artifactRevision={state.artifactRevision}
           attachmentId={state.attachmentId!}
           workspaceId={state.workspaceId}
           onDownload={onDownload}
@@ -2461,25 +2465,24 @@ function DocumentSheet({
 
 // Text-backed preview — fetches body once, then hands to the render prop
 
-// React Query owns server state per the project convention; re-opening the
-// same attachment hits the cache instead of re-fetching. Query is keyed on
-// the attachment id alone — the 30 min TTL on the server-side signed URL
-// is much longer than any plausible preview session.
+// Issue artifacts keep their ID as the body changes.
 function TextBackedPreview({
   attachmentId,
+  artifactRevision,
   workspaceId,
   onDownload,
   downloading,
   render,
 }: {
   attachmentId: string;
+  artifactRevision?: number;
   workspaceId: string | null;
   onDownload: () => void;
   downloading: boolean;
   render: (text: string) => ReactNode;
 }) {
   const { t } = useT("editor");
-  const query = useAttachmentHtmlText(attachmentId, workspaceId);
+  const query = useAttachmentHtmlText(attachmentId, workspaceId, artifactRevision);
 
   if (query.isLoading) return <PreviewLoading />;
   if (query.error) {

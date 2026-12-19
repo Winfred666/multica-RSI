@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import {
   collectDeliverableFiles,
+  deliverableInventoryFromAttachments,
   type DeliverableFile,
 } from "@multica/core/attachments/deliverables";
 import type { Attachment, TimelineEntry } from "@multica/core/types";
@@ -271,6 +272,16 @@ describe("DeliverablesOverview", () => {
     expect(screen.getAllByTitle("settings.png")).toHaveLength(2);
     fireEvent.click(screen.getAllByTitle("settings.png")[0]!);
     expect(openAtMock).toHaveBeenCalledWith("shot-old");
+  });
+
+  it("opens an issue artifact without claiming a comment origin", () => {
+    const file = attachment({ id: "diagram", filename: "review-state.html", content_type: "text/html",
+      uploader_type: "agent", uploader_id: "reviewer", comment_id: null, artifact_revision: 2 });
+    renderOverview({ files: collectDeliverableFiles(deliverableInventoryFromAttachments([file])) });
+    expect(screen.getByRole("region", { name: "Agent reviewer" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show in comments" })).toBeNull();
+    fireEvent.click(screen.getByTitle(file.filename));
+    expect(openAtMock).toHaveBeenCalledWith("diagram");
   });
 
   it("offers a jump for every known posting comment", () => {

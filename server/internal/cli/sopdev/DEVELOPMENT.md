@@ -59,8 +59,7 @@ Option('submit', 'Request peer review', submit,
        this_round_reply_guidance_preview='Reply to {reviewer_name}, then end this turn.')
 ```
 
-Placeholders stay literal; previews never run functions. Add `config.json` with
-`{"DEBUG": true}` to compile HTML after transitions. Static previews cover all
+Placeholders stay literal. Previews never run functions. Static previews cover all
 declared nodes; actual text covers only the current State and actions executed
 in this invocation. Reply guidance belongs to the action, not State `next_step`.
 
@@ -87,6 +86,13 @@ must not publish questionnaires, manage their comments or choose for recipients.
 Outside a task, pass `--issue <id>` on each call. Within a task, the current
 issue is the default. Use `--thread <comment-id>` to select a question thread.
 
-The engine uploads configuration and debug diagrams as issue attachments.
-Each upload gets a new file ID. Store the updated reference when sharing a
-configuration. Controller reports use ordinary comment attachments.
+Open `<sop>-state.html` in the issue’s Deliverables to see the current state,
+owner and next step. The engine publishes directly to Multica on first entry,
+transitions, completion and the first resume in each task, even in the same
+phase. Repeating a bare call or `init` in the same task skips rendering and
+uploading when the guidance and owner are unchanged. The link stays valid
+across handoffs. Publishing posts no comment and starts no agent run.
+
+Explicit configuration uploads and approval snapshots keep separate file IDs. Store the
+updated reference when sharing a configuration. Controller reports use ordinary
+comment attachments.

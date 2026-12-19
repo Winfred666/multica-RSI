@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactElement } from "react";
+import { api } from "@multica/core/api";
 import type { Attachment } from "@multica/core/types";
 import { api } from "@multica/core/api";
 
@@ -521,6 +522,28 @@ describe("PreviewSequenceProvider", () => {
       fireEvent.keyDown(document, { key: "ArrowLeft" });
     });
     expectCounter("1 / 3");
+  });
+
+  it("reloads the open HTML artifact when its revision changes at the same ID", async () => {
+    const diagram = fileAttachment(1, "review-state.html", "text/html");
+    vi.mocked(api.getAttachmentTextContent)
+      .mockResolvedValueOnce({ text: "<p>ready</p>", originalContentType: "text/html" })
+      .mockResolvedValueOnce({ text: "<p>final</p>", originalContentType: "text/html" });
+    function Harness() {
+      const [revision, update] = useState(1);
+      return (
+        <PreviewSequenceProvider items={sequenceOf([{ ...diagram, artifact_revision: revision }])}>
+          <Opener openKey={diagram.id} />
+          <button type="button" onClick={() => update(2)}>replace</button>
+        </PreviewSequenceProvider>
+      );
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByText("open"));
+    const body = () => document.querySelector("iframe[sandbox]")?.getAttribute("srcdoc");
+    await waitFor(() => expect(body()).toContain("<p>ready</p>"));
+    fireEvent.click(screen.getByText("replace"));
+    await waitFor(() => expect(body()).toContain("<p>final</p>"));
   });
 
   it("freezes the sequence at open time so later images can't shift the index", () => {

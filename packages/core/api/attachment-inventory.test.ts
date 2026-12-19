@@ -78,6 +78,22 @@ it.each([
     .toEqual(["comment-1"]);
 });
 
+it("includes only marked issue artifacts and keeps a same-name snapshot off the live link", async () => {
+  const diagram = { ...attachment, filename: "review-state.html", content_type: "text/html", comment_id: null };
+  const rows = await listAttachments([
+    { ...diagram, id: "description" },
+    { ...diagram, id: "invalid", artifact_revision: "1" },
+    { ...diagram, id: "current", artifact_revision: 3 },
+    { ...diagram, id: "snapshot", comment_id: "comment-1", created_at: "2026-11-10T00:00:00Z" },
+  ]);
+  const inventory = mergeDeliverableSources(deliverableInventoryFromAttachments(rows), []);
+  expect(inventory.map((source) => source.type).sort()).toEqual(["artifact", "comment"]);
+  const files = collectDeliverableFiles(inventory);
+  expect(files).toHaveLength(1);
+  expect(files[0]?.latest.id).toBe("current");
+  expect(files[0]?.versions.map((file) => file.id)).toEqual(["snapshot", "current"]);
+});
+
 it("accepts attachments without the additive comment origin fields", async () => {
   const legacy = { ...attachment };
   Reflect.deleteProperty(legacy, "comment_author_type");

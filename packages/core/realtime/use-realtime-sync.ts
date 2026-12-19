@@ -1855,9 +1855,12 @@ export function useRealtimeSync(
     });
 
     const unsubIssueAttachmentsChanged = ws.on("issue_attachments:changed", (p) => {
-      const { issue_id, issue_revision } = p as IssueAttachmentsChangedPayload;
+      const { issue_id, issue_revision, artifact_id } = p as IssueAttachmentsChangedPayload;
       if (!issue_id) return;
       qc.invalidateQueries({ queryKey: issueKeys.attachments(issue_id) });
+      if (artifact_id) {
+        qc.invalidateQueries({ queryKey: ["attachment-preview-page", artifact_id] });
+      }
       const wsId = getCurrentWsId();
       if (wsId) onIssueAuxiliaryRevision(qc, wsId, issue_id, issue_revision);
     });

@@ -68,9 +68,9 @@ export function AttachmentPreviewPage({
     // Images authenticate once per page open; loaded streams stay stable.
     staleTime: Infinity,
     refetchOnMount: (query) =>
-      query.state.data && getPreviewKind(
+      query.state.data && (query.state.data.artifact_revision || getPreviewKind(
         query.state.data.content_type, query.state.data.filename,
-      ) === "image" ? "always" : false,
+      ) === "image") ? "always" : false,
     refetchOnWindowFocus: false,
     retry: false,
   });

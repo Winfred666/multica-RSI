@@ -351,3 +351,16 @@ func sanitizeBriefCodeToken(s string) string {
 	}
 	return s
 }
+func multicaCLICommand() string {
+	if runtimeGOOS == "windows" {
+		return `& "$env:MULTICA_CLI_PATH"`
+	}
+	return `"$MULTICA_CLI_PATH"`
+}
+
+func multicaGHCommand() string {
+	if runtimeGOOS == "windows" {
+		return `& "$env:MULTICA_GH_PATH"`
+	}
+	return `"$MULTICA_GH_PATH"`
+}
