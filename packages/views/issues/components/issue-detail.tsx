@@ -89,6 +89,7 @@ import { contentReferencesAttachment } from "@multica/core/types";
 import { commentLandingTarget, isDeletedComment } from "@multica/core/issues/comment-deletion";
 import { selectPinnedComments } from "@multica/core/issues/pinned-comments";
 import { issueTimelineIndex, type IssueTimelineIndex } from "./issue-timeline-index";
+import { TimelineReorderAnchor } from "./timeline-reorder-anchor";
 import { formatDateOnly, isPastDateOnly } from "@multica/core/issues/date";
 import { useUpdateIssue } from "@multica/core/issues/mutations";
 import { useIssueTextSave } from "@multica/core/issues/use-issue-text-save";
@@ -5767,6 +5768,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                       // tick — issue-detail is document-shaped, not chat.
                       itemContent={renderItem}
                     />
+                    {timelineReady && effectiveTimelineFilter !== "activity" && !pendingHighlight && !readingAnchor
+                      && !pendingPostedCommentId && !pendingReplyJump && !pendingRunJump && !findReveal && (
+                        <TimelineReorderAnchor
+                          key={`${id}:${effectiveTimelineFilter}`}
+                          container={scrollContainerEl}
+                          items={items}
+                          virtualizer={virtuosoRef}
+                        />
+                      )}
                   </div>
                   </OpenQuestionVisibilityProvider>
                 </ImageThumbnailsProvider>

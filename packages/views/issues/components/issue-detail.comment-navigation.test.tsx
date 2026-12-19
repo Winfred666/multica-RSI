@@ -145,6 +145,34 @@ describe("IssueDetail (comment navigation)", () => {
       });
     });
 
+    it("keeps the visible reply at its reading offset when a nested reply moves the thread", async () => {
+      const a = mockTimeline[0]!;
+      const b = mockTimeline[1]!;
+      const first = { ...a, id: "first", parent_id: a.id, content: "Reading here" };
+      const late = { ...first, id: "late", parent_id: first.id, content: "Nested reply",
+        created_at: "2026-01-18T00:00:00Z", updated_at: "2026-01-18T00:00:00Z" };
+      mockApiObj.listTimeline.mockResolvedValue([a, first, b]);
+      const { queryClient } = renderIssueDetail();
+      const text = await screen.findByText(first.content);
+      const scroller = text.closest<HTMLElement>("[data-tab-scroll-root]")!;
+      const reply = text.closest<HTMLElement>("#comment-first")!;
+      scroller.getBoundingClientRect = () => new DOMRect(0, 0, 400, 200);
+      reply.getBoundingClientRect = () => {
+        const row = reply.closest<HTMLElement>("[data-item-index]")!;
+        return new DOMRect(0, 60 + Number(row.dataset.itemIndex) * 200 - scroller.scrollTop, 400, 100);
+      };
+      const original = document.elementFromPoint;
+      document.elementFromPoint = () => text;
+      try {
+        act(() => queryClient.setQueryData(issueKeys.timeline("issue-1"), [a, first, b, late]));
+        await screen.findByText(late.content);
+        await waitFor(() => expect(scroller.scrollTop).toBe(200));
+        expect(reply.getBoundingClientRect().top).toBe(60);
+      } finally {
+        document.elementFromPoint = original;
+      }
+    });
+
     // MUL-9959: the reading position is the comment at the viewport's centre,
     // found as its nearest `[id^="comment-"]` ancestor. The root comment's
     // body sat in between with id `comment-body-<id>`, so a reader in the

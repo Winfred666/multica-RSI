@@ -319,16 +319,21 @@ function runSortTime(run: CommentRun, entryById: ReadonlyMap<string, TimelineEnt
  * the top-level timeline, or a thread's runs into its replies.
  *
  * A run that published a reply REPLACES that comment's own slot — the block
- * renders the comment, so leaving both would double it.
+ * renders the comment, so leaving both would double it. Only the top-level
+ * merge supplies thread times. Replies keep their own creation times.
  */
 export function orderTimelineWithRuns(
   entries: readonly TimelineEntry[],
   runs: readonly CommentRun[],
   entryById: ReadonlyMap<string, TimelineEntry>,
+  threadTimes?: ReadonlyMap<string, number>,
 ): (TimelineEntry | CommentRun)[] {
   const slotted = new Set(runs.filter((run) => run.hasReply).map((run) => run.commentId));
-  const sortTime = (item: TimelineEntry | CommentRun): number =>
-    "task" in item ? runSortTime(item, entryById) : Date.parse(item.created_at);
+  const sortTime = (item: TimelineEntry | CommentRun): number => {
+    if (!("task" in item)) return threadTimes?.get(item.id) ?? Date.parse(item.created_at);
+    const threadTime = item.hasReply && item.commentId ? threadTimes?.get(item.commentId) : undefined;
+    return threadTime ?? runSortTime(item, entryById);
+  };
   // Ties are ordinary, not exotic: the API serializes timestamps to whole
   // seconds (util.TimestampToString), so a reply and the comment next to it
   // routinely share one. Break them on the row that OWNS the slot — the reply
