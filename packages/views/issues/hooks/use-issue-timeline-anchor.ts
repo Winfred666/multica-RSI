@@ -4,6 +4,19 @@ import { useRestoredViewState, useViewStateWriter } from "../../platform";
 interface TimelineAnchor { commentId: string; offset: number }
 interface AnchorSnapshot { key: string; anchor: TimelineAnchor | null }
 
+// Hit testing finds the visible reply without measuring offscreen placeholders.
+export function captureTimelineAnchor(container: HTMLElement) {
+  const bounds = container.getBoundingClientRect();
+  if (!bounds.width || !bounds.height || typeof document.elementFromPoint !== "function") return;
+  const el = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)
+    ?.closest<HTMLElement>('[id^="comment-"]');
+  if (!el || !container.contains(el)) return null;
+  return {
+    el,
+    anchor: { commentId: el.id.slice("comment-".length), offset: el.getBoundingClientRect().top - bounds.top },
+  };
+}
+
 function readAnchor(value: string | undefined): TimelineAnchor | null {
   if (!value) return null;
   try {
@@ -43,16 +56,8 @@ export function useIssueTimelineAnchor({
     if (!container || !ready || skipRestore || pending) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const capture = () => {
-      const c = container.getBoundingClientRect();
-      if (!c.width || !c.height || typeof document.elementFromPoint !== "function") return;
-      // Hit testing finds the visible reply without measuring every offscreen
-      // placeholder on each scroll of a long thread.
-      const el = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2)
-        ?.closest<HTMLElement>('[id^="comment-"]');
-      const anchor = el && container.contains(el)
-        ? { commentId: el.id.slice("comment-".length), offset: el.getBoundingClientRect().top - c.top }
-        : null;
-      write(key, anchor ? JSON.stringify(anchor) : undefined);
+      const current = captureTimelineAnchor(container);
+      if (current !== undefined) write(key, current ? JSON.stringify(current.anchor) : undefined);
     };
     // Desktop commits view state through its tab store. Save after scrolling
     // settles, and before navigation input, instead of updating that store on

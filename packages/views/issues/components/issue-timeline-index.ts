@@ -98,9 +98,15 @@ function buildIndex(
   // descendant in render order). Reuse the previous array reference when
   // the thread is unchanged so unrelated CommentCards keep their memo.
   const threadReplies = new Map<string, TimelineEntry[]>();
+  const threadTimes = new Map<string, number>();
   for (const root of topLevel) {
     if (root.type !== "comment") continue;
     const fresh = collectThreadReplies(root.id, repliesByParent);
+    // An edit can make any descendant the latest activity without moving it inside the thread.
+    threadTimes.set(root.id, fresh.reduce(
+      (latest, reply) => Math.max(latest, Date.parse(reply.updated_at ?? reply.created_at)),
+      Date.parse(root.updated_at ?? root.created_at),
+    ));
     const previousReplies = previous?.timelineView.threadReplies.get(root.id);
     threadReplies.set(
       root.id,
@@ -154,10 +160,8 @@ function buildIndex(
     ? standaloneRuns.filter((run) => !(isQuietRun(run) && checkinTaskIds.has(run.task.id)))
     : standaloneRuns;
 
-  // Unanchored runs keep their enqueue-time slot while working, then use
-  // the published reply's time or the run's end time.
   const entryById = new Map(displayTimeline.map((entry) => [entry.id, entry]));
-  const chronological = orderTimelineWithRuns(topLevel, visibleStandaloneRuns, entryById);
+  const chronological = orderTimelineWithRuns(topLevel, visibleStandaloneRuns, entryById, threadTimes);
   const coalesced: (TimelineEntry | CommentRun)[] = [];
   for (const entry of chronological) {
     if ("task" in entry) {

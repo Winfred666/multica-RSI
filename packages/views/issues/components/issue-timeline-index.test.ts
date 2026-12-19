@@ -37,6 +37,37 @@ function completedTask(id: string, completed_at: string, overrides: Partial<Agen
 }
 
 describe("issueTimelineIndex", () => {
+  it("moves a whole thread on a late nested reply, live and on a fresh load", () => {
+    const a = comment("a");
+    const first = { ...comment("first", "a"), created_at: "2026-09-07T00:01:00Z" };
+    const b = { ...comment("b"), created_at: "2026-09-07T00:02:00Z" };
+    const late = { ...comment("late", "first"), created_at: "2026-09-07T00:03:00Z" };
+    const before = issueTimelineIndex([a, first, b], [], null);
+    expect(before.timelineView.groups.map((group) => group.type === "comment" && group.entries[0]?.id)).toEqual(["a", "b"]);
+
+    for (const previous of [before, null]) {
+      const { timelineView } = issueTimelineIndex([a, first, b, late], [], previous);
+      expect(timelineView.groups.map((group) => group.type === "comment" && group.entries[0]?.id)).toEqual(["b", "a"]);
+      expect(timelineView.threadReplies.get("a")).toEqual([first, late]);
+    }
+  });
+
+  it("uses edits anywhere in a standalone run's thread without reordering its replies or breaking ties", () => {
+    const run = completedTask("run", "2026-09-07T00:00:00Z");
+    const root = { ...comment("root"), actor_type: "agent", source_task_id: run.id };
+    const first = { ...comment("first", "root"), created_at: "2026-09-07T00:01:00Z" };
+    const second = { ...comment("second", "root"), created_at: "2026-09-07T00:02:00Z" };
+    const other = { ...comment("other"), created_at: "2026-09-07T00:03:00Z" };
+    const edited = { ...first, updated_at: "2026-09-07T00:04:00Z" };
+    const initial = issueTimelineIndex([root, first, second, other], [run], null);
+    const next = issueTimelineIndex([root, edited, second, other], [run], initial);
+    expect(next.timelineView.groups).toMatchObject([{ type: "comment" }, { type: "run", entry: root }]);
+    expect(next.timelineView.threadReplies.get("root")).toEqual([edited, second]);
+
+    const tie = issueTimelineIndex([root, edited, second, { ...other, updated_at: edited.updated_at }], [run], next);
+    expect(tie.timelineView.groups.map((group) => group.type)).toEqual(["run", "comment"]);
+  });
+
   it("reuses a query snapshot on remount, preserving only unchanged threads on updates", () => {
     const timeline = [comment("a"), comment("b"), comment("c", "a")];
     const tasks: AgentTask[] = [];
