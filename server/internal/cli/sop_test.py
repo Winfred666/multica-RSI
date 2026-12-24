@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 DEVKIT = Path(__file__).with_name('sopdev')
@@ -598,6 +599,11 @@ workflow = Workflow(
         (self.package / 'config.json').write_text('{"setting": true}')
         controller = wrapper.load_controller()
         def forbidden(*args):
+            """```dot
+            digraph publish { draft -> driver -> route;
+                route -> review [label="pass, reset count"];
+                route -> absent [label="unused"]; }
+            ```"""
             self.fail('Static compilation evaluated a runtime hook')
         workflow = controller.workflow
         workflow.options['publish'].action = workflow.branches['route'].select = forbidden
@@ -645,8 +651,11 @@ workflow = Workflow(
         for name in preview['nodes']:
             self.assertEqual(html.count('id="state_' + name + '"'), 1)
         overview = html.split('<div class="diagram" id="workflow">', 1)[1].split('</div>', 1)[0]
-        for edge in overview.split('class="edge"')[1:]:
-            self.assertNotIn('<text', edge.split('</g>', 1)[0])
+        labels = {edge.findtext('{*}title'): edge.findtext('{*}text')
+                  for edge in ET.fromstring(overview).iterfind(".//{*}g[@class='edge']")
+                  if edge.find('{*}text') is not None}
+        self.assertEqual(labels, {'route->review': 'pass, reset count'})
+        self.assertNotIn('unused', overview)
         self.assertNotIn('data.edges', html)
         self.assertNotIn('chart_', html)
         self.assertNotIn('<script src=', html)
