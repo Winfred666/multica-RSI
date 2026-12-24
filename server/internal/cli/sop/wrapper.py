@@ -610,8 +610,24 @@ def state_artifact(context, controller, result):
         diagram += quote(key) + ' [' + ', '.join(attributes) + '];\n'
     diagram += '__start [shape=point, label="", fillcolor=black, color=black, width=0.05, height=0.05];\n'
     diagram += '__start -> ' + quote(preview['initial']) + ';\n'
-    diagram += '\n'.join(quote(source) + ' -> ' + quote(target) + (' [arrowhead=none]' if preview['nodes'][target]['kind'] == 'action' else '') + ';'
-                         for source, target in preview['edges']) + '\n}'
+    labels = {}
+    for option in controller.workflow.options.values():
+        doc = getattr(option.action, '__doc__', '') or ''
+        for block in re.findall(r'```dot\s+(.*?)```', doc, re.S):
+            for source, target, label in re.findall(
+                    r'([\w-]+)\s*->\s*([\w-]+)\s*\[\s*label\s*=\s*"([^"]*)"\s*\]', block):
+                labels[source, target] = label
+    for source, target in preview['edges']:
+        attributes = []
+        if preview['nodes'][target]['kind'] == 'action':
+            attributes.append('arrowhead=none')
+        if label := labels.get((source, target)):
+            attributes.append('label=<' + escape(redact(label)) + '>')
+        diagram += quote(source) + ' -> ' + quote(target)
+        if attributes:
+            diagram += ' [' + ', '.join(attributes) + ']'
+        diagram += ';\n'
+    diagram += '}'
     data = {'template': preview, 'current': current, 'actions': context.get('action_outputs', {})}
     payload = json.dumps(redact(data), separators=(',', ':')).replace('<', '\\u003c')
     return ('<!doctype html><html lang="en"><meta charset="utf-8">'
