@@ -684,7 +684,7 @@ func Prepare(params PrepareParams, logger *slog.Logger) (*Environment, error) {
 		}()
 	}
 
-	if classifyTask(params.Task) == kindQuickCreate {
+	if params.Task.isQuickCreate() {
 		params.Task.AgentSkills = nil
 		params.Task.ProjectResources = nil
 	}
@@ -732,7 +732,7 @@ func Prepare(params PrepareParams, logger *slog.Logger) (*Environment, error) {
 	// so issue creation stays isolated while normal execution keeps inheriting
 	// them (MUL-11485).
 	if params.Provider == "codex" {
-		isQuickCreate := classifyTask(params.Task) == kindQuickCreate
+		isQuickCreate := params.Task.isQuickCreate()
 		codexHome := filepath.Join(envRoot, codexHomeDirName)
 		if err := prepareCodexHomeWithOpts(codexHome, CodexHomeOptions{
 			CodexVersion:     params.CodexVersion,
@@ -1041,7 +1041,7 @@ func Reuse(params ReuseParams, logger *slog.Logger) *Environment {
 	// lives alongside the workdir. Re-run prepareCodexHomeWithOpts to ensure
 	// config (especially sandbox/network access) is up to date.
 	if params.Provider == "codex" {
-		isQuickCreate := classifyTask(params.Task) == kindQuickCreate
+		isQuickCreate := params.Task.isQuickCreate()
 		codexHome := filepath.Join(env.RootDir, codexHomeDirName)
 		if err := prepareCodexHomeWithOpts(codexHome, CodexHomeOptions{
 			CodexVersion:     params.CodexVersion,

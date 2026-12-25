@@ -17,6 +17,8 @@ func TestRemoteSOPUsesOrdinaryTaskDelivery(t *testing.T) {
 	dbfx.Exec(t, `UPDATE agent_task_queue SET session_id=NULL,status='completed',completed_at=now() WHERE id=$1`, f.taskID)
 	dbfx.Exec(t, `UPDATE issue SET assignee_type='agent',assignee_id=$2 WHERE id=$1`, f.issueID, f.agentID)
 	question := dbfx.Comment(t, f.issueID, "/note !sop-render inspect {}\n{\"args\":[]}")
+	// The assigned agent publishes the question and later edits its own card.
+	dbfx.Exec(t, `UPDATE comment SET author_type='agent',author_id=$2 WHERE id=$1`, question, f.agentID)
 	peer := createHandlerTestAgent(t, "Not a command recipient", nil)
 	for _, content := range []string{"/note !sop-remote inspect {}"} {
 		testutil.Call(t, testHandler.CreateComment, withURLParam(newRequest(http.MethodPost, "/comments", map[string]any{"content": content}), "id", f.issueID)).Want(http.StatusCreated)
@@ -87,4 +89,23 @@ func TestRemoteSOPPreservesInvokePermission(t *testing.T) {
 	if n := dbfx.Count(t, `SELECT count(*) FROM agent_task_queue WHERE issue_id=$1`, issue); n != 0 {
 		t.Fatal("unauthorized command was queued")
 	}
+}
+
+func TestRemoteSOPRerunKeepsCommandAndLineage(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newSupplementFixture(t, "claude", "running", true)
+	dbfx.Exec(t, `UPDATE issue SET assignee_type='agent',assignee_id=$2 WHERE id=$1`, f.issueID, f.agentID)
+	command := dbfx.Comment(t, f.issueID, `!sop-remote review {"args":["approve"],"que_comment_id":"previous"}`)
+	dbfx.Exec(t, `UPDATE agent_task_queue SET status='failed',context='{"type":"remote_sop"}',trigger_comment_id=$2 WHERE id=$1`, f.taskID, command)
+	rerun := func() *http.Request {
+		return withURLParam(newRequest(http.MethodPost, "/rerun", map[string]any{"task_id": f.taskID}), "id", f.issueID)
+	}
+	testutil.Call(t, testHandler.RerunIssue, rerun()).Want(http.StatusAccepted)
+	if n := dbfx.Count(t, `SELECT count(*) FROM agent_task_queue WHERE rerun_of_task_id=$1 AND trigger_comment_id=$2 AND context->>'type'='remote_sop' AND comment_thread_id=id`, f.taskID, command); n != 1 {
+		t.Fatal("retry lost the command's independent remote_sop delivery")
+	}
+	dbfx.Exec(t, `UPDATE comment SET deleted_at=now() WHERE id=$1`, command)
+	testutil.Call(t, testHandler.RerunIssue, rerun()).Want(http.StatusBadRequest)
 }

@@ -64,6 +64,12 @@ func TestIssueArtifactAttachment(t *testing.T) {
 		content(first.ID) != "<!doctype html>check" || len(store.files) != 1 {
 		t.Fatalf("replacement: %+v -> %+v, objects %d", first, second, len(store.files))
 	}
+	var detail IssueResponse
+	get := withURLParam(newRequest(http.MethodGet, "/api/issues/"+issue, nil), "id", issue)
+	testutil.Call(t, testHandler.GetIssue, get).Want(http.StatusOK).JSON(&detail)
+	if len(detail.Attachments) != 1 || detail.Attachments[0].ID != first.ID || detail.Attachments[0].ArtifactRevision != 2 {
+		t.Fatalf("issue detail lost the live diagram: %+v", detail.Attachments)
+	}
 	createCommentWithAttachment(t, testHandler, issue, first.ID).Want(http.StatusConflict)
 	if dbfx.Count(t, "SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1", rule) != 0 ||
 		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1", issue) != 0 {

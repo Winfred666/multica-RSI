@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactElement } from "react";
-import { api } from "@multica/core/api";
 import type { Attachment } from "@multica/core/types";
 import { api } from "@multica/core/api";
 

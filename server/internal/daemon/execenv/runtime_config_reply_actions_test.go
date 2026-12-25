@@ -12,14 +12,14 @@ func TestReplyActionsBriefGatedByServerCapability(t *testing.T) {
 		AgentName: "Lambda",
 	}
 
-	off := buildMetaSkillContent("claude", base)
+	off := mustRenderStartupPrompt(t, "claude", base)
 	if strings.Contains(off, "### Built-in reply actions") || strings.Contains(off, "--action <spec>") {
 		t.Fatalf("expected reply actions guidance omitted when ReplyActionsEnabled=false")
 	}
 
 	on := base
 	on.ReplyActionsEnabled = true
-	brief := buildMetaSkillContent("claude", on)
+	brief := mustRenderStartupPrompt(t, "claude", on)
 	for _, want := range []string{
 		"### Built-in reply actions",
 		"--action <spec>",
@@ -38,7 +38,7 @@ func TestReplyActionsBriefGatedByServerCapability(t *testing.T) {
 		AgentName:           "Lambda",
 		ReplyActionsEnabled: true,
 	}
-	if chatBrief := buildMetaSkillContent("claude", chat); strings.Contains(chatBrief, "### Built-in reply actions") {
+	if chatBrief := mustRenderStartupPrompt(t, "claude", chat); strings.Contains(chatBrief, "### Built-in reply actions") {
 		t.Fatalf("expected reply actions guidance omitted for chat tasks")
 	}
 }

@@ -9,6 +9,8 @@ python3 -B server/internal/cli/sop_test.py
 PYTHONPATH=server/internal/cli/sop python3 -B -m unittest discover -s harness/tests
 ```
 
+Before integrating upstream or publishing a release, run the [live regression SoP](../../.agents/skills/multica-rsi-release-check/SKILL.md) to `FINISHED`. It exercises the installed featssship workflow, cold and warm skill delivery, stale retries, persisted decisions, diagrams, thread ordering and Codex plugin inheritance.
+
 ## Delivery and prompts
 
 An issue run receives the assignment and trigger in the turn prompt. The daemon renders the workspace template into the provider's runtime instructions. Plain workspace context supplements the default template. A custom template must retain the required agent, requester, project, status and runtime fields.

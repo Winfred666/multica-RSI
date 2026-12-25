@@ -3113,7 +3113,7 @@ func agentSkillSummaries(rows []db.ListAgentSkillSummariesRow, viewer skillViewe
 		}
 		summary := skillSummaryToResponse(
 			s.ID, s.WorkspaceID, s.Name, s.Description, s.Config,
-			s.CreatedBy, s.CreatedAt, s.UpdatedAt, s.Visibility, s.VisibleTo,
+			s.CreatedBy, s.CreatedAt, s.UpdatedAt, s.Visibility, s.VisibleTo, s.IsSystemSkill,
 		)
 		summary.Enabled = &enabled
 		resp = append(resp, summary)

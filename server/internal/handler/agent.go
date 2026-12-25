@@ -1243,16 +1243,11 @@ func computeTaskKind(t db.AgentTaskQueue) string {
 	if uuidToString(t.DocID) != "" {
 		return "doc_comment"
 	}
-	var contextKind struct {
-		Type string `json:"type"`
-	}
-	if json.Unmarshal(t.Context, &contextKind) == nil {
-		switch contextKind.Type {
-		case service.QuickCreateContextType:
-			return "quick_create"
-		case protocol.TaskKindRemoteSOP:
-			return protocol.TaskKindRemoteSOP
-		}
+	switch service.TaskContextType(t) {
+	case service.QuickCreateContextType:
+		return "quick_create"
+	case protocol.TaskKindRemoteSOP:
+		return protocol.TaskKindRemoteSOP
 	}
 	// Preserve the historical classification for issue-less rows from before
 	// quick-create stored a typed context.

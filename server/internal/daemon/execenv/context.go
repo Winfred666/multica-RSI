@@ -173,7 +173,7 @@ func writeContextFilesTracked(workDir, provider string, ctx TaskContextForEnv, m
 	// Quick-create runs only file an issue; skip materializing agent skills
 	// and project resource sidecars on disk so native provider skill discovery
 	// cannot auto-load execution skills during issue creation (MUL-11485).
-	if classifyTask(ctx) == kindQuickCreate {
+	if ctx.isQuickCreate() {
 		return nil, nil
 	}
 

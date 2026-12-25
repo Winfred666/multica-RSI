@@ -581,6 +581,11 @@ func parseStartupTemplate(source string) (*template.Template, error) {
 // renderStartupPrompt renders workspace.context as the complete startup prompt.
 // Template data contains the claim context plus the daemon's OS and provider.
 func renderStartupPrompt(provider string, ctx TaskContextForEnv) (string, error) {
+	// A quick-create task has no assigned issue, workspace instructions or
+	// execution tools. Only the one-shot request and picker fields apply.
+	if ctx.isQuickCreate() {
+		ctx = TaskContextForEnv{QuickCreatePrompt: ctx.QuickCreatePrompt}
+	}
 	source := ctx.WorkspaceContext
 	plain := !strings.Contains(source, "{{")
 	if plain {

@@ -7122,7 +7122,7 @@ func (d *Daemon) handleTaskWithPendingEnvMark(ctx context.Context, task Task, sl
 	if err := d.reportTaskResult(finalCtx, task.ID, result, taskLog); err == nil && task.Kind == protocol.TaskKindRemoteSOP && result.Status == "completed" {
 		// Finish the task before consuming its trigger, so deletion cannot cancel it.
 		if err := d.cleanRemoteSOPAnswer(finalCtx, task); err != nil {
-			d.reportRemoteSOPError(finalCtx, task, "", err)
+			taskLog.Error("remove completed SoP command", "error", err)
 		}
 	}
 
@@ -9522,10 +9522,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if task.WorkspaceID == "" {
 		return TaskResult{}, fmt.Errorf("refusing to spawn agent: task has no workspace_id (task_id=%s)", task.ID)
 	}
-	if task.Kind == protocol.TaskKindRemoteSOP {
-		return d.executeRemoteSOP(ctx, task)
-	}
-
 	prepareTimeout := d.effectiveTaskPrepareTimeout()
 	prepareCtx, cancelPrepare := context.WithTimeoutCause(ctx, prepareTimeout, errTaskPrepareTimeout)
 	prepareComplete := false
@@ -9540,6 +9536,28 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		taskResult = TaskResult{}
 		returnErr = fmt.Errorf("%w after %s", errTaskPrepareTimeout, prepareTimeout)
 	}()
+
+	// Bundle downloads require a dispatched claim. Resolve them before
+	// starting either a controller or a provider.
+	stopPrepareLease := d.startTaskPrepareLeaseExtender(prepareCtx, task, taskLog)
+	defer func() {
+		stopPrepareLease()
+	}()
+
+	isQuickCreate := task.QuickCreatePrompt != "" && task.IssueID == "" && task.ChatSessionID == "" && task.DocID == ""
+	if !isQuickCreate {
+		if err := d.ensureTaskSkillBundles(prepareCtx, &task); err != nil {
+			return TaskResult{}, err
+		}
+	}
+	phaseRecorder.Mark(taskPhaseSkillsReady)
+
+	if task.Kind == protocol.TaskKindRemoteSOP {
+		stopPrepareLease()
+		prepareComplete = true
+		cancelPrepare()
+		return d.executeRemoteSOP(ctx, task)
+	}
 
 	// task.Repos is the authoritative repo list for this task — when the
 	// claimed task belongs to a project with github_repo resources the server
@@ -9616,19 +9634,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	if !loadsManagedMcp {
 		task.ConnectedApps = markAppsWithoutManagedMcp(task.ConnectedApps)
 	}
-
-	stopPrepareLease := d.startTaskPrepareLeaseExtender(prepareCtx, task, taskLog)
-	defer func() {
-		stopPrepareLease()
-	}()
-
-	isQuickCreate := task.QuickCreatePrompt != "" && task.IssueID == "" && task.ChatSessionID == "" && task.DocID == ""
-	if !isQuickCreate {
-		if err := d.ensureTaskSkillBundles(prepareCtx, &task); err != nil {
-			return TaskResult{}, err
-		}
-	}
-	phaseRecorder.Mark(taskPhaseSkillsReady)
 
 	agentName := "agent"
 	var skills []SkillData

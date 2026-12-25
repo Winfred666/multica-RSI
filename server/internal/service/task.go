@@ -7017,6 +7017,17 @@ func transferPendingSourceContextToRetry(ctx context.Context, q *db.Queries, par
 // to a structured 403 (no task was cancelled or created).
 var ErrRerunInvokeNotAllowed = errors.New("rerun: operator not allowed to invoke target agent")
 
+// TaskContextType reads the explicit dispatch kind shared by claim and rerun.
+func TaskContextType(task db.AgentTaskQueue) string {
+	var payload struct {
+		Type string `json:"type"`
+	}
+	if len(task.Context) == 0 || json.Unmarshal(task.Context, &payload) != nil {
+		return ""
+	}
+	return payload.Type
+}
+
 // IsFreshRerun reports whether a manual rerun explicitly discards continuity.
 // The source lineage stays intact for attribution and execution history.
 func IsFreshRerun(task db.AgentTaskQueue) bool {
@@ -7064,6 +7075,7 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 		agentID             pgtype.UUID
 		isLeader            bool
 		squadID             pgtype.UUID
+		remoteSOP           bool
 		coalescedCommentIDs []pgtype.UUID
 	)
 	if sourceTaskID.Valid {
@@ -7082,8 +7094,11 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 		// named source, not GetLastTaskSession) and targets the triager rather
 		// than the issue's assignee. Redoing triage is re-triage, a different
 		// action on a different status.
-		if IsTriageTask(sourceTask) {
+		switch TaskContextType(sourceTask) {
+		case TriageContextType:
 			return nil, ErrRerunSourceIsTriage
+		case protocol.TaskKindRemoteSOP:
+			remoteSOP = true
 		}
 		agentID = sourceTask.AgentID
 		isLeader = sourceTask.IsLeaderTask
@@ -7149,6 +7164,19 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 		if !canInvoke(targetAgent) {
 			return nil, ErrRerunInvokeNotAllowed
 		}
+	}
+
+	// Commands have independent queue slots. Keep their original trigger and
+	// never clear a pending model run in the same thread.
+	if remoteSOP {
+		if !triggerCommentID.Valid || issue.AssigneeType.String != "agent" || issue.AssigneeID != agentID {
+			return nil, errors.New("SoP command or its original assignee is no longer available")
+		}
+		task, err := s.enqueueMentionTaskWithCommentPlan(ctx, issue, agentID, triggerCommentID, nil, false, pgtype.UUID{}, true, "", actorUserID, sourceTaskID, rerunOrigin, fresh, false, nil, protocol.TaskKindRemoteSOP)
+		if err != nil {
+			return nil, err
+		}
+		return &task, nil
 	}
 
 	// Clear only the tasks that have not begun executing. Those are the rows the

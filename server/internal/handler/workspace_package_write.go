@@ -110,7 +110,7 @@ func (h *Handler) importWorkspacePackage(ctx context.Context, tx pgx.Tx, ws, use
 		params := db.CreateAgentParams{
 			WorkspaceID: ws, OwnerID: user, Name: a.Name, Description: a.Description,
 			Instructions: a.Instructions, RuntimeMode: a.RuntimeMode, RuntimeConfig: []byte("{}"),
-			Visibility: "private", PermissionMode: "private", MaxConcurrentTasks: limit,
+			Visibility: "private", PermissionMode: pgtype.Text{String: "private", Valid: true}, MaxConcurrentTasks: limit,
 			Model: ptrToText(a.Model), ThinkingLevel: ptrToText(a.ThinkingLevel), ServiceTier: ptrToText(a.ServiceTier),
 			ConversationStarters: packageJSON(a.ConversationStarters, "[]"),
 		}

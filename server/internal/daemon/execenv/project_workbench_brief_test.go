@@ -6,23 +6,20 @@ import (
 )
 
 func TestWriteWorkflowChatIncludesProjectLeadContractOnlyForProjectMainChat(t *testing.T) {
-	var regular strings.Builder
-	writeWorkflowChat(&regular, TaskContextForEnv{IsProjectMainChat: false})
-	if strings.Contains(regular.String(), "Project Lead Agent Contract") {
+	regular := mustRenderStartupPrompt(t, "codex", TaskContextForEnv{ChatSessionID: "chat"})
+	if strings.Contains(regular, "Project Lead Agent Contract") {
 		t.Fatal("regular chat brief should not include Project Lead Agent Contract")
 	}
 	for _, want := range []string{
 		`multica chat search "<keywords>"`,
 		`multica chat history --around <message_id>`,
 	} {
-		if !strings.Contains(regular.String(), want) {
-			t.Fatalf("regular chat brief missing %q:\n%s", want, regular.String())
+		if !strings.Contains(regular, want) {
+			t.Fatalf("regular chat brief missing %q:\n%s", want, regular)
 		}
 	}
 
-	var projectMain strings.Builder
-	writeWorkflowChat(&projectMain, TaskContextForEnv{IsProjectMainChat: true})
-	got := projectMain.String()
+	got := mustRenderStartupPrompt(t, "codex", TaskContextForEnv{ChatSessionID: "chat", IsProjectMainChat: true})
 	for _, want := range []string{
 		"Project Lead Agent Contract",
 		"multica project edit-description",

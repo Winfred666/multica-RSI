@@ -85,3 +85,12 @@ func TestDefaultStartupPromptPinsDaemonCLI(t *testing.T) {
 		}
 	}
 }
+
+func mustRenderStartupPrompt(t *testing.T, provider string, ctx TaskContextForEnv) string {
+	t.Helper()
+	prompt, err := renderStartupPrompt(provider, ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prompt
+}

@@ -38,10 +38,10 @@ func TestBriefByteIdenticalWithEphemeralSkill(t *testing.T) {
 				with := base
 				with.AgentSkills = append(append([]SkillContextForEnv(nil), resident...), ephemeral...)
 
-				want := buildMetaSkillContent(provider, without)
-				got := buildMetaSkillContent(provider, with)
+				want := mustRenderStartupPrompt(t, provider, without)
+				got := mustRenderStartupPrompt(t, provider, with)
 				if got != want {
-					t.Fatalf("ephemeral skill leaked into the cached brief (MUL-5377).\n%s", firstBriefDiff(want, got))
+					t.Fatalf("ephemeral skill leaked into the cached brief (MUL-5377).\n%s", got)
 				}
 				for _, leaked := range []string{"deploy-check", "Deploy Check", "pr-review-multica-2", "Another review flow."} {
 					if strings.Contains(got, leaked) {
@@ -66,10 +66,10 @@ func TestBriefSkillsOmitsSectionWhenOnlyEphemeral(t *testing.T) {
 	with := base
 	with.AgentSkills = []SkillContextForEnv{{ID: "ws-3", Name: "Deploy Check", Content: "deploy body", Ephemeral: true}}
 
-	want := buildMetaSkillContent("claude", base)
-	got := buildMetaSkillContent("claude", with)
+	want := mustRenderStartupPrompt(t, "claude", base)
+	got := mustRenderStartupPrompt(t, "claude", with)
 	if got != want {
-		t.Fatalf("ephemeral-only skills changed the brief.\n%s", firstBriefDiff(want, got))
+		t.Fatalf("ephemeral-only skills changed the brief.\n%s", got)
 	}
 	if strings.Contains(got, "## Skills") {
 		t.Fatal("brief renders a Skills section for an ephemeral-only mount")

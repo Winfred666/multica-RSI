@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useMemo, type ReactNode } from "react";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient, useQuery } from "@tanstack/react-query";
 import { createQueryClient } from "@multica/core/query-client";
-import { issueKeys } from "@multica/core/issues/queries";
-import { collectDeliverableFiles } from "@multica/core/attachments/deliverables";
+import { issueKeys, issueAttachmentsOptions } from "@multica/core/issues/queries";
+import { collectDeliverableFiles, deliverableInventoryFromAttachments, mergeDeliverableSources } from "@multica/core/attachments/deliverables";
 import type { Attachment, TimelineEntry } from "@multica/core/types";
 import type { IssueRouteRef } from "@multica/core/paths";
 import { NavigationProvider, type NavigationAdapter } from "../../../navigation";
 import { renderWithI18n } from "../../../test/i18n";
 
-const { listTimelineMock, openAtMock, tryOpenMock, downloadMock, copyTextMock, toastMock } = vi.hoisted(() => ({
+const { listAttachmentsMock, listTimelineMock, openAtMock, tryOpenMock, downloadMock, copyTextMock, toastMock } = vi.hoisted(() => ({
+  listAttachmentsMock: vi.fn(),
   listTimelineMock: vi.fn(),
   openAtMock: vi.fn((_key: string, _options?: { stayOnError?: boolean }) => true),
   tryOpenMock: vi.fn(() => false),
@@ -19,7 +20,7 @@ const { listTimelineMock, openAtMock, tryOpenMock, downloadMock, copyTextMock, t
   toastMock: { success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("@multica/core/api", () => ({ api: { listTimeline: listTimelineMock } }));
+vi.mock("@multica/core/api", () => ({ api: { listAttachments: listAttachmentsMock, listTimeline: listTimelineMock } }));
 vi.mock("@multica/core/realtime", () => ({ useWSEvent: () => {}, useWSReconnect: () => {} }));
 vi.mock("@multica/core/issues/mutations", () => {
   const mutation = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false });
@@ -45,7 +46,7 @@ vi.mock("@multica/core/paths", async () => {
 });
 
 import { useIssueTimeline } from "../../hooks/use-issue-timeline";
-import { OpenDeliverableOnLoad, useCopyDeliverableLink, useFreshTimelineRead } from "./deliverable-link";
+import { OpenDeliverableOnLoad, useCopyDeliverableLink, useFreshDeliverableRead } from "./deliverable-link";
 
 function attachment(over: Partial<Attachment> & { id: string }): Attachment {
   return {
@@ -256,8 +257,11 @@ function deferred<T>() {
 // What IssueDetail does with a deliverable link, minus the rest of the page.
 function LinkedIssue({ onDone }: { onDone: () => void }) {
   const { timeline, dataUpdatedAt } = useIssueTimeline(ISSUE);
-  const files = useMemo(() => collectDeliverableFiles(timeline), [timeline]);
-  const read = useFreshTimelineRead(ISSUE, NAME, dataUpdatedAt);
+  const attachments = useQuery(issueAttachmentsOptions(ISSUE));
+  const files = useMemo(() => collectDeliverableFiles(mergeDeliverableSources(
+    deliverableInventoryFromAttachments(attachments.data ?? []), timeline,
+  )), [attachments.data, timeline]);
+  const read = useFreshDeliverableRead(ISSUE, NAME, dataUpdatedAt, attachments.dataUpdatedAt);
   return (
     <OpenDeliverableOnLoad
       name={NAME}
@@ -284,6 +288,22 @@ beforeEach(() => {
   vi.clearAllMocks();
   qc = createQueryClient();
   qc.setDefaultOptions({ queries: { ...qc.getDefaultOptions().queries, retryDelay: 0 } });
+  listAttachmentsMock.mockResolvedValue([]);
+});
+
+it("waits for the current issue artifact even after the empty timeline arrives", async () => {
+  qc.setQueryData(issueKeys.attachments(ISSUE), []);
+  listTimelineMock.mockResolvedValueOnce([]);
+  const reply = deferred<Attachment[]>();
+  listAttachmentsMock.mockReturnValueOnce(reply.promise);
+  const { onDone } = renderLink(qc);
+  await act(async () => {});
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => reply.resolve([
+    { ...freshAttachment("diagram", "c-1"), comment_id: null, artifact_revision: 2 },
+  ]));
+  await vi.waitFor(() => expect(openAtMock).toHaveBeenCalledWith("diagram", { stayOnError: true }));
+  expect(toastMock.error).not.toHaveBeenCalled();
 });
 
 describe("a deliverable link with the issue's timeline already cached", () => {

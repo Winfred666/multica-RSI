@@ -5769,7 +5769,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                       itemContent={renderItem}
                     />
                     {timelineReady && effectiveTimelineFilter !== "activity" && !pendingHighlight && !readingAnchor
-                      && !pendingPostedCommentId && !pendingReplyJump && !pendingRunJump && !findReveal && (
+                      && !pendingReveal && !pendingCommentJumpId && !pendingQuestionJump && !pendingReplyJump && !pendingRunJump && !findReveal && (
                         <TimelineReorderAnchor
                           key={`${id}:${effectiveTimelineFilter}`}
                           container={scrollContainerEl}

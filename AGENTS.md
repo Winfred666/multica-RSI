@@ -32,6 +32,7 @@ Run from repo root (`make up`/`make down` manage worktree environments via `.env
 - Frontend (excluding mobile): `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm check:ui-tokens`, `pnpm check:ui-motion`
 - `.github/` or `scripts/`: `pnpm test:scripts` (plus `bash scripts/<name>.test.sh` for edited shell scripts)
 - Go backend: `make test` (or `cd server && go test ./internal/migrations ./cmd/migrate` for migrations)
+- RSI upstream integrations and releases require `FINISHED` from the [live regression SoP](.agents/skills/multica-rsi-release-check/SKILL.md) on the candidate.
 - Combined: `make check`; E2E: `pnpm exec playwright test`
 - Mobile: `pnpm --filter @multica/mobile typecheck && pnpm --filter @multica/mobile lint && pnpm --filter @multica/mobile test`
 

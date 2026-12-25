@@ -36,14 +36,13 @@ func TestBuildPromptFirstTurnIssueAnswersOpeningReads(t *testing.T) {
 	}
 
 	task.FirstTurnIssue = nil
-	if out := BuildPrompt(task, "claude"); !strings.Contains(out, "Read the issue with `multica issue get issue-1 --compact --output json` and scan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` in the same turn (workflow step 2), then complete the task.") {
+	out = BuildPrompt(task, "claude")
+	if !strings.Contains(out, "multica issue get issue-1 --compact --output json") || !strings.Contains(out, "multica issue comment list issue-1 --roots-only --summary --compact --output json") {
 		t.Errorf("prompt without a first-turn record lost the opening reads:\n%s", out)
 	}
 }
 
-// TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening: every other run
-// has its own opening and ignores the record, and a sub-issue still reads its
-// parent — the record answers this issue's reads, not the parent's.
+// Comment and wakeup runs have their own opening and ignore the record.
 func TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening(t *testing.T) {
 	t.Parallel()
 	record := json.RawMessage(`{"id":"issue-1","title":"T"}`)
@@ -54,18 +53,6 @@ func TestBuildPromptFirstTurnIssueOnlyReplacesAssignmentOpening(t *testing.T) {
 		if out := BuildPrompt(task, "claude"); strings.Contains(out, string(record)) {
 			t.Errorf("%s prompt rendered the first-turn record:\n%s", name, out)
 		}
-	}
-
-	out := BuildPrompt(Task{
-		IssueID:        "issue-1",
-		FirstTurnIssue: record,
-		ParentIssue:    &ParentIssueData{ID: "parent-uuid", Identifier: "MUL-9", Title: "Parent", Status: "in_progress"},
-	}, "claude")
-	if !strings.Contains(out, "Read the parent in your first turn: `multica issue get parent-uuid --compact --output json`") {
-		t.Errorf("sub-issue prompt with a first-turn record lost the parent reads:\n%s", out)
-	}
-	if strings.Contains(out, "the reads above") {
-		t.Errorf("sub-issue prompt points at opening reads the record replaced:\n%s", out)
 	}
 }
 

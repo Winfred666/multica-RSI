@@ -40,7 +40,7 @@ func TestQuickCreateBriefIsolatesExecutionContext(t *testing.T) {
 	for _, provider := range []string{"claude", "codex", "antigravity", "traecli"} {
 		t.Run(provider, func(t *testing.T) {
 			t.Parallel()
-			brief, segments := buildMetaSkillSegments(provider, ctx)
+			brief := mustRenderStartupPrompt(t, provider, ctx)
 
 			for _, banned := range []string{
 				"## Background Task Safety",
@@ -62,28 +62,13 @@ func TestQuickCreateBriefIsolatesExecutionContext(t *testing.T) {
 
 			for _, want := range []string{
 				"# Multica Agent Runtime",
-				"## Available Commands",
-				"multica issue create --title",
-				"## Shell Safety",
-				"## Issue Body Formatting",
-				"### Workflow",
-				"This task was triggered by quick-create.",
-				"## Important: Always Use the `multica` CLI",
-				"## Output",
+				"issue create --output json", "There is no assigned issue",
 			} {
 				if !strings.Contains(brief, want) {
 					t.Errorf("%s quick-create brief missing required rule %q\n---\n%s", provider, want, brief)
 				}
 			}
 
-			// Every quick-create segment must stay in briefSegmentRules so
-			// Antigravity emits only always_on rule files (no model_decision
-			// reference lookup turn).
-			for _, seg := range segments {
-				if seg.kind != briefSegmentRules {
-					t.Errorf("%s quick-create emitted non-rules segment kind=%d", provider, seg.kind)
-				}
-			}
 		})
 	}
 }

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -119,11 +118,5 @@ const TriageContextType = "triage"
 // a manual rerun's session from the named source task, which no query-level
 // exclusion can reach.
 func IsTriageTask(t db.AgentTaskQueue) bool {
-	if len(t.Context) == 0 {
-		return false
-	}
-	var payload struct {
-		Type string `json:"type"`
-	}
-	return json.Unmarshal(t.Context, &payload) == nil && payload.Type == TriageContextType
+	return TaskContextType(t) == TriageContextType
 }

@@ -1096,7 +1096,7 @@ func TestBuildPromptOpeningReadsShareATurn(t *testing.T) {
 	}{
 		"assignment": {
 			task: Task{IssueID: "issue-1"},
-			want: "Read the issue with `multica issue get issue-1 --output json` in the same turn as any comment reads below (workflow step 2).\n\nScan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` (workflow step 2).",
+			want: "Read the issue with `multica issue get issue-1 --compact --output json` in the same turn as any comment reads below (workflow step 2).\n\nScan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` (workflow step 2).",
 		},
 		"comment": {
 			task: Task{IssueID: "issue-1", TriggerCommentID: "c1", TriggerCommentContent: "please look"},
@@ -1104,7 +1104,7 @@ func TestBuildPromptOpeningReadsShareATurn(t *testing.T) {
 		},
 		"wakeup": {
 			task: Task{IssueID: "issue-1", WakeupID: "w1", HandoffNote: "check CI"},
-			want: "Read the issue with `multica issue get issue-1 --output json` in the same turn as any comment reads below (workflow step 2).\n\nScan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` (workflow step 2). Decide whether the instruction's goal is met;",
+			want: "Read the issue with `multica issue get issue-1 --compact --output json` in the same turn as any comment reads below (workflow step 2).\n\nScan comment threads with `multica issue comment list issue-1 --roots-only --summary --compact --output json` (workflow step 2). Decide whether the instruction's goal is met;",
 		},
 	}
 	for name, tc := range cases {

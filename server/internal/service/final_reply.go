@@ -114,9 +114,24 @@ func reserveFinalReply(ctx context.Context, q *db.Queries, task db.AgentTaskQueu
 	return nil
 }
 
-// postFinalReply posts a run's reserved final reply. TriggerCommentID threads it
-// under the comment that started the run; for an assignment it is NULL and the
-// reply is top-level.
+// A recovery signal is hidden from the timeline. Reply to the delegation
+// it names, or to the latest visible trigger in a coalesced run.
+func (s *TaskService) finalReplyParent(ctx context.Context, task db.AgentTaskQueue) pgtype.UUID {
+	id := task.TriggerCommentID
+	for i := len(task.CoalescedCommentIds); id.Valid; i-- {
+		comment, err := s.Queries.GetComment(ctx, id)
+		if err != nil || comment.IssueID != task.IssueID || !IsDelegatedFailureRecoveryComment(comment) {
+			return id
+		}
+		if comment.ParentID.Valid || i == 0 {
+			return comment.ParentID
+		}
+		id = task.CoalescedCommentIds[i-1]
+	}
+	return pgtype.UUID{}
+}
+
+// postFinalReply posts a run's reserved final reply.
 func (s *TaskService) postFinalReply(ctx context.Context, task db.AgentTaskQueue, content string) {
 	created := s.saveAgentComment(ctx, db.CreateCommentParams{
 		ID:           FinalReplyID(task.ID),
@@ -124,7 +139,7 @@ func (s *TaskService) postFinalReply(ctx context.Context, task db.AgentTaskQueue
 		AuthorID:     task.AgentID,
 		Content:      content,
 		Type:         "comment",
-		ParentID:     task.TriggerCommentID,
+		ParentID:     s.finalReplyParent(ctx, task),
 		SourceTaskID: task.ID,
 	}, func(ctx context.Context, issue db.Issue, params db.CreateCommentParams) (created db.CreateCommentRow, err error) {
 		if err := s.runInTx(ctx, func(q *db.Queries) error {

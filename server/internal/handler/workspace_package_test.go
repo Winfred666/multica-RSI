@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -346,7 +347,7 @@ func TestWorkspacePackageBoundedInventoryAndSelectedReads(t *testing.T) {
 			content = large
 			files = append(files, CreateSkillFileRequest{Path: "large.txt", Content: large})
 		}
-		saved, err := q.CreateSkill(ctx, db.CreateSkillParams{WorkspaceID: ws, CreatedBy: user, Name: name, Content: content, Config: []byte(`{}`)})
+		saved, err := q.CreateSkill(ctx, db.CreateSkillParams{WorkspaceID: ws, CreatedBy: user, Visibility: "workspace", VisibleTo: []pgtype.UUID{}, Name: name, Content: content, Config: []byte(`{}`)})
 		if err != nil {
 			t.Fatal(err)
 		}
