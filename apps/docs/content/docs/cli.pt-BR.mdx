@@ -559,6 +559,8 @@ Em caso de erro HTTP 401, 403 ou 5xx da API, compartilhe apenas o trecho de diag
 
 ### Anexos de tarefas
 
+Execute `multica attachment upload review.html --issue MUL-123 --replace --output json` no primeiro envio e após cada edição local. O arquivo com o mesmo nome na mesma tarefa mantém o `id` e o `markdown_url`. Cada substituição incrementa `artifact_revision` e registra o `uploader_type` e o `uploader_id` de quem fez o último envio. Omita `--replace` para salvar uma cópia separada.
+
 Em `issue create`, `issue update`, `issue comment add` e `issue question ask`, cada `--attachment` recebe um caminho literal de arquivo, incluindo vírgulas ou aspas duplas no nome do arquivo. Repita a flag para vários arquivos: `--attachment 'report,final.csv' --attachment notes.txt`. Omitir a flag não anexa nenhum arquivo; um caminho explicitamente vazio gera erro. Todos os caminhos locais são verificados antes de qualquer arquivo ser enviado.
 
 Migração da análise em CSV: substitua `--attachment a,b` por `--attachment a --attachment b` para anexar dois arquivos. O primeiro formato agora seleciona um único arquivo chamado `a,b`. Remova aspas CSV extras da solução alternativa antiga `--attachment '"report,final.csv"'`; use `--attachment 'report,final.csv'`, a menos que o próprio nome do arquivo contenha essas aspas duplas.
@@ -682,7 +684,7 @@ Migração da análise em CSV: substitua `--attachment a,b` por `--attachment a 
 | `user` | `profile get/update` | Ver ou atualizar o perfil do usuário atual | |
 | `login` | — | Fazer login pelo navegador e configurar todos os espaços de trabalho automaticamente | `--token` (solicita interativamente no terminal quando passado sem valor); `--remote` (fazer login colando um código obtido no navegador de outro dispositivo) |
 | `setup` | `cloud` (padrão), `self-host` | Salvar o endereço do servidor, concluir login e iniciar o daemon | `--remote`; `self-host`: `--server-url`, `--app-url`, `--port`, `--frontend-port` |
-| `attachment` | `download <attachment-id>`, `upload <path>` | Baixar um arquivo ou anexar um arquivo local à resposta no chat | `download`: `-o` / `--output-dir`; `upload`: `--task` |
+| `attachment` | `download <attachment-id>`, `upload <path>` | Baixar ou enviar anexos | `download`: `--output-dir`; `upload`: `--task`, `--issue`, `--replace`, `--artifact-key`, `--allow-external-file`, `--output` |
 | `config` | `show`, `set <key> <value>` | Ver ou editar a configuração local do perfil atual | Precedência: flags de linha de comando > variáveis de ambiente > `config.json` > padrões internos; defina string vazia para limpar um valor |
 | `update` | — | Atualizar a CLI para a versão mais recente | |
 | `version` | — | Imprimir informações de versão | `--output` (`text` ou `json`) |

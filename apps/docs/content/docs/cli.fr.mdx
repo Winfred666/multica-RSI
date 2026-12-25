@@ -559,6 +559,8 @@ En cas d’erreur HTTP 401, 403 ou 5xx de l’API, partagez uniquement le diagno
 
 ### Pièces jointes de tâche
 
+Exécutez `multica attachment upload review.html --issue MUL-123 --replace --output json` au premier envoi et après chaque modification locale. Sur la même tâche, un fichier de même nom conserve son `id` et son `markdown_url`. Chaque remplacement incrémente `artifact_revision` et enregistre le type et l’identifiant du dernier auteur de l’envoi (`uploader_type` et `uploader_id`). Omettez `--replace` pour créer une copie distincte.
+
 Pour `issue create`, `issue update`, `issue comment add` et `issue question ask`, chaque `--attachment` prend un chemin de fichier littéral, y compris les virgules ou guillemets doubles présents dans le nom du fichier. Répétez l'option pour plusieurs fichiers : `--attachment 'report,final.csv' --attachment notes.txt`. Omettre l'option n'attache aucun fichier ; un chemin explicitement vide renvoie une erreur. Tous les chemins locaux sont vérifiés avant tout téléversement.
 
 Migration depuis l'ancien découpage CSV : remplacez `--attachment a,b` par `--attachment a --attachment b` pour joindre deux fichiers. La première forme désigne désormais un seul fichier nommé `a,b`. Retirez les guillemets CSV supplémentaires de l'ancien contournement `--attachment '"report,final.csv"'` ; utilisez `--attachment 'report,final.csv'`, sauf si le nom du fichier contient réellement ces guillemets doubles.
@@ -682,7 +684,7 @@ Migration depuis l'ancien découpage CSV : remplacez `--attachment a,b` par `--a
 | `user` | `profile get/update` | Consulter ou mettre à jour le profil de l'utilisateur actuel | |
 | `login` | — | Se connecter via le navigateur et configurer automatiquement tous les espaces de travail | `--token` (demande la saisie de façon interactive dans le terminal lorsque l'option est passée sans valeur) ; `--remote` (se connecter en collant un code obtenu dans le navigateur d'un autre appareil) |
 | `setup` | `cloud` (par défaut), `self-host` | Enregistrer l'adresse du serveur, finaliser la connexion et démarrer le daemon | `--remote` ; `self-host` : `--server-url`, `--app-url`, `--port`, `--frontend-port` |
-| `attachment` | `download <attachment-id>`, `upload <path>` | Télécharger un fichier ou joindre un fichier local à une réponse dans le chat | `download` : `-o` / `--output-dir` ; `upload` : `--task` |
+| `attachment` | `download <attachment-id>`, `upload <path>` | Télécharger ou envoyer des pièces jointes | `download` : `--output-dir` ; `upload` : `--task`, `--issue`, `--replace`, `--artifact-key`, `--allow-external-file`, `--output` |
 | `config` | `show`, `set <key> <value>` | Consulter ou modifier la configuration locale du profil actuel | Priorité : options de ligne de commande > variables d'environnement > `config.json` > valeurs par défaut intégrées ; définissez une chaîne vide pour effacer une valeur |
 | `update` | — | Mettre à jour le CLI vers la dernière version | |
 | `version` | — | Afficher les informations de version | `--output` (`text` ou `json`) |

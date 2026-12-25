@@ -168,8 +168,74 @@ func TestRunAttachmentDownloadCreatesMissingOutputDir(t *testing.T) {
 
 func newAttachmentUploadTestCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "upload"}
-	cmd.Flags().String("task", "", "")
+	registerAttachmentUploadFlags(cmd)
 	return cmd
+}
+
+func TestAttachmentUploadToIssue(t *testing.T) {
+	const id = "411ac963-492c-484a-8d9e-541f475425ca"
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("review.html", []byte("revised"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MULTICA_TASK_ID", "current-task")
+	for _, tc := range []struct{ name, mode, key string }{
+		{"snapshot", "", ""},
+		{"replace", "replace", ""},
+		{"keyed", "replace", "step"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet && r.URL.Path == "/api/issues/MUL-123" {
+					json.NewEncoder(w).Encode(map[string]string{"id": id})
+					return
+				}
+				if r.Method != http.MethodPost || r.URL.Path != "/api/upload-file" || r.FormValue("issue_id") != id ||
+					r.FormValue("task_id") != "" || r.FormValue("issue_artifact") != tc.mode || r.FormValue("artifact_key") != tc.key {
+					t.Errorf("unexpected request %s %s %v", r.Method, r.URL.Path, r.Form)
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				f, header, err := r.FormFile("file")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer f.Close()
+				if body, err := io.ReadAll(f); err != nil || string(body) != "revised" || header.Filename != "review.html" {
+					t.Errorf("uploaded %q %q: %v", header.Filename, body, err)
+				}
+				att := map[string]any{
+					"id": "file", "issue_id": id, "filename": header.Filename, "markdown_url": "/stable",
+					"uploader_type": "agent", "uploader_id": "reviewer",
+				}
+				if tc.mode == "replace" {
+					att["artifact_revision"], att["artifact_key"] = 2, tc.key
+				}
+				json.NewEncoder(w).Encode(att)
+			}))
+			defer srv.Close()
+			setCLITestServerEnv(t, srv.URL)
+			t.Setenv("MULTICA_TOKEN", "mat_test-token")
+			cmd := newAttachmentUploadTestCmd()
+			cmd.RunE = runAttachmentUpload
+			args := []string{"review.html", "--issue", "MUL-123", "--output", "json"}
+			if tc.mode != "" {
+				args = append(args, "--replace")
+			}
+			if tc.key != "" {
+				args = append(args, "--artifact-key", tc.key)
+			}
+			cmd.SetArgs(args)
+			out, err := captureStdout(t, cmd.Execute)
+			var got cli.AttachmentResponse
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.IssueID != id || got.ID != "file" ||
+				got.MarkdownURL != "/stable" || got.UploaderType != "agent" || got.UploaderID != "reviewer" ||
+				(got.ArtifactRevision == 2) != (tc.mode == "replace") || got.ArtifactKey != tc.key {
+				t.Fatalf("upload JSON %q: %v", out, err)
+			}
+		})
+	}
 }
 
 func TestRunAttachmentUploadSendsTaskIDAndPrintsContract(t *testing.T) {

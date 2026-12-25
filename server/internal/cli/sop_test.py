@@ -47,7 +47,7 @@ if os.environ.get('SOP_TEST_CLI_FAIL'):
 if args[:2] == ['issue', 'get']:
     print(json.dumps({'id': args[2], 'metadata': store.get(args[2], {}),
                       'attachments': json.loads(os.environ.get('SOP_TEST_ATTACHMENTS', '[]'))}))
-elif args[:2] == ['issue', 'assign']:
+elif args[:2] in (['issue', 'assign'], ['attachment', 'upload']):
     print('{}')
 else:
     action, issue = args[2:4]
@@ -185,14 +185,19 @@ workflow = Workflow(
             wrapper = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(wrapper)
             wrapper.ROOT, wrapper.STATE_DIR, wrapper.SOP_NAME = self.package, self.state_dir, self.skill_name()
-            with patch.object(common, 'request') as request, patch('sys.stdout', new=io.StringIO()):
+            diagrams = []
+
+            def upload(*args):
+                diagrams.append((args, Path(args[2]).read_text()))
+
+            with patch.object(common, 'cli', side_effect=upload), patch('sys.stdout', new=io.StringIO()):
                 os.environ.update(MULTICA_AGENT_ID='author', MULTICA_AGENT_NAME='Writer', MULTICA_TASK_ID='first')
                 self.assertEqual(wrapper.main([]), 0)
                 self.assertEqual(wrapper.main(['submit', '--reviewer-id', 'peer', '--reviewer-name', 'A & B',
                                                '--summary', 'Review draft']), 0)
                 os.environ.update(MULTICA_AGENT_ID='peer', MULTICA_AGENT_NAME='A & B', MULTICA_TASK_ID='second')
                 self.assertEqual(wrapper.main(['--issue', 'fixture-issue']), 0)
-                key = request.call_args.args[1].split(b'name="artifact_key"\r\n\r\n')[1].split(b'\r\n')[0].decode()
+                key = diagrams[-1][0][-1]
                 os.environ['SOP_TEST_ATTACHMENTS'] = json.dumps([{
                     'filename': 'fixture-sop-state.html', 'artifact_revision': 3, 'artifact_key': key}])
                 with patch.object(wrapper, 'graph_svg') as graph, patch.dict(os.environ, SOP_TEST_WRITE_FAIL='1'):
@@ -203,16 +208,17 @@ workflow = Workflow(
                 os.environ['MULTICA_TASK_ID'] = 'third'
                 self.assertEqual(wrapper.main([]), 0)
                 self.assertEqual(wrapper.main(['accept']), 0)
-        self.assertEqual(request.call_count, 5)
+        self.assertEqual(len(diagrams), 5)
         self.assertFalse(list(self.root.rglob('*.html')))
-        for call, status, owner, step in zip(request.call_args_list,
+        for (args, html), status, owner, step in zip(diagrams,
                 ['ready', 'review', 'review', 'review', 'FINISHED'], ['Writer', 'A &amp; B', 'A &amp; B', 'A &amp; B', 'None'],
                 ['submit', 'accept', 'accept', 'accept', '<strong>Next step</strong> None']):
-            path, body, _ = call.args
-            self.assertEqual(path, '/api/upload-file')
-            visible = body.decode().split('<svg', 1)[0]
-            self.assertIn('name="issue_artifact"\r\n\r\nsop-state', visible)
-            self.assertIn('filename="fixture-sop-state.html"', visible)
+            self.assertEqual(args[:2], ('attachment', 'upload'))
+            self.assertEqual(Path(args[2]).name, 'fixture-sop-state.html')
+            self.assertFalse(Path(args[2]).exists())
+            self.assertEqual(args[3:-1], ('--issue', 'fixture-issue', '--replace', '--artifact-key'))
+            self.assertTrue(args[-1])
+            visible = html.split('<svg', 1)[0]
             self.assertIn('<strong>State</strong> ' + status, visible)
             self.assertIn('<strong>Owner</strong> ' + owner, visible)
             self.assertIn(step, visible)
@@ -529,19 +535,24 @@ workflow = Workflow(
         reference = {'issue_id': 'installer', 'filename': 'master.json'}
         uploads, posts = [], []
 
-        def request(path, body, content_type):
-            if path.endswith('/comments'):
-                posts.append(json.loads(body))
-                return {'id': 'comment'}
-            uploads.append(body)
-            return {'id': 'first' if len(uploads) == 1 else 'replacement', 'markdown_url': '/stable'}
+        def upload(*args):
+            if args[:2] == ('attachment', 'upload'):
+                path = Path(args[2])
+                self.assertEqual(args[3:], ('--issue', 'installer'))
+                uploads.append((path.name, path.read_text()))
+                return {'id': 'first' if len(uploads) == 1 else 'replacement'}
 
-        with patch.object(common, 'request', side_effect=request), patch.object(common, 'cli', return_value={'id': 'comment'}) as cli:
+        def request(path, body, content_type):
+            self.assertEqual(path, '/api/issues/installer/comments')
+            posts.append(json.loads(body))
+            return {'id': 'comment'}
+
+        with patch.object(common, 'request', side_effect=request), patch.object(common, 'cli', side_effect=upload) as cli:
             self.assertEqual(common.write_config(reference, {'setting': 1}, 'thread'), {'id': 'comment'})
             self.assertEqual(reference['attachment_id'], 'first')
             common.write_config(reference, {'setting': 2}, 'thread')
             self.assertEqual(reference['attachment_id'], 'replacement')
-            self.assertFalse(cli.called)
+            self.assertEqual(json.loads(uploads[-1][1]), {'setting': 2})
             self.assertEqual(posts[-1]['parent_id'], 'thread')
             common.link_config('MAIN', reference)
             common.link_config('developer', reference, common.DELEGATION_KEY)
@@ -559,15 +570,10 @@ workflow = Workflow(
             common.write_artifact(regular, '<p>Result</p>', 'thread')
             self.assertEqual(posts[-1], {'content': '/note report.html', 'parent_id': 'thread', 'attachment_ids': ['replacement']})
             self.assertNotIn('attachment_id', regular)
-            self.assertIn(b'name="issue_id"\r\n\r\ninstaller', uploads[-1])
+            self.assertEqual(uploads[-1], ('report.html', '<p>Result</p>'))
         self.assertEqual(posts[0]['attachment_ids'], ['first'])
         self.assertEqual(posts[1]['attachment_ids'], ['replacement'])
-        for body in uploads:
-            self.assertNotIn(b'name="issue_artifact"', body)
-        for body in uploads[:-1]:
-            self.assertIn(b'Content-Type: application/json', body)
-            self.assertIn(b'name="issue_id"\r\n\r\ninstaller', body)
-            self.assertNotIn(b'name="attachment_id"', body)
+        self.assertEqual([name for name, _ in uploads[:-1]], ['master.json'] * 3)
 
     def test_configured_preview_uses_pair_declarations_and_resolved_output(self):
         (self.package / 'controller.py').write_text('''from sop import Branch, FINISHED, Option, Parameter, State, Workflow
@@ -637,7 +643,7 @@ workflow = Workflow(
         with patch.object(wrapper, 'upload_issue_file') as upload:
             wrapper.publish_artifacts(context, controller, {'status': 'review', 'state_changed': True})
         upload.assert_called_once()
-        reference, html = upload.call_args.args
+        reference, html = upload.call_args.args[:2]
         self.assertEqual(reference['filename'], 'fixture-sop-state.html')
         data = json.loads(html.split('<script id="sop-data" type="application/json">', 1)[1].split('</script>', 1)[0])
         self.assertEqual(data['template'], preview)

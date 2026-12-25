@@ -848,6 +848,20 @@ over 100 MiB and mismatches with a reported `size_bytes` before writing.
 Use `--attachment` on `issue create`, `issue update`, `issue comment add`, or `issue question ask`
 for issue files. `multica attachment upload <path>` attaches a file to a chat reply.
 
+### Publish an issue deliverable
+
+Run the same command on the first upload and after each local edit.
+
+```bash
+multica attachment upload review.html --issue MUL-123 --replace --output json
+```
+
+The issue key or UUID and the local file's basename identify one deliverable. Save `markdown_url` for links. Both `id` and `markdown_url` stay fixed as `artifact_revision` increases from 1. Check `issue_id`, `filename`, `uploader_type` and `uploader_id` against the expected issue and publisher. The command neither posts a comment nor changes issue status.
+
+Omit `--replace` for a separate snapshot. A same-named snapshot stays intact. Omit `--issue` to attach to the current chat reply instead. An explicit `--task` and `--issue` cannot be combined.
+
+API clients send multipart `file`, `issue_id` (UUID) and `issue_artifact=replace` to `POST /api/upload-file`. For retries, `--artifact-key` sets the optional `artifact_key` field (up to 64 bytes). A match with the current key returns the existing revision without changing the file or uploader. Omit the key for manual edits.
+
 ### Delete Issue
 
 ```bash
