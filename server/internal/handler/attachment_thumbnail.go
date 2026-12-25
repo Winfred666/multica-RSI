@@ -24,8 +24,7 @@ const (
 	thumbnailMaxStoredBytes  = 8 << 20
 
 	thumbnailGenerateTimeout = 2 * time.Minute
-	// The bytes behind an attachment id never change, so a browser may reuse a
-	// thumbnail for as long as a signed original URL stays valid.
+	// Cache each thumbnail for as long as a signed original URL stays valid.
 	thumbnailCacheControl = "private, max-age=1800"
 )
 
@@ -54,7 +53,11 @@ func (h *Handler) attachmentThumbnailURL(a db.Attachment, id string) string {
 	if !hasThumbnail(h.Storage, a) {
 		return ""
 	}
-	return "/api/attachments/" + id + "/thumbnail"
+	url := "/api/attachments/" + id + "/thumbnail"
+	if a.ArtifactRevision.Valid {
+		url += "?v=" + strconv.FormatInt(a.ArtifactRevision.Int64, 10)
+	}
+	return url
 }
 
 // GetAttachmentThumbnail — GET /api/attachments/{id}/thumbnail

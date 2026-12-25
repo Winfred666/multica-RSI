@@ -11,7 +11,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -399,10 +398,7 @@ func (h *Handler) groupChatMessageAttachments(ctx context.Context, workspaceID s
 	return grouped
 }
 
-var sopStateFilename = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,59}-state\.html$`)
-
 // UploadFile — POST /api/upload-file
-
 func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	r = h.withWakeupActor(r)
 	if h.Storage == nil {
@@ -457,11 +453,17 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 		contentType = ct
 	}
 	artifact := r.FormValue("issue_artifact")
-	if artifact != "" && (artifact != "sop-state" || workspaceID == "" || r.FormValue("issue_id") == "" ||
-		r.FormValue("comment_id") != "" || r.FormValue("chat_session_id") != "" || r.FormValue("task_id") != "" ||
-		len(r.FormValue("artifact_key")) > 64 || !sopStateFilename.MatchString(header.Filename) || !strings.HasPrefix(contentType, "text/html")) {
-		writeError(w, http.StatusBadRequest, "expected an issue-only SoP state diagram")
-		return
+	artifactKey := r.FormValue("artifact_key")
+	if artifact != "" || artifactKey != "" {
+		if artifact != "replace" || workspaceID == "" || r.FormValue("issue_id") == "" ||
+			r.FormValue("comment_id") != "" || r.FormValue("chat_session_id") != "" || r.FormValue("task_id") != "" {
+			writeError(w, http.StatusBadRequest, "issue_artifact=replace requires an issue-only upload")
+			return
+		}
+		if len(artifactKey) > 64 {
+			writeError(w, http.StatusBadRequest, "artifact_key exceeds 64 bytes")
+			return
+		}
 	}
 	// Seek back so the full file is uploaded.
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
@@ -542,8 +544,8 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			params.ArtifactRevision = pgtype.Int8{Int64: 1, Valid: true}
-			if key := r.FormValue("artifact_key"); key != "" {
-				params.ArtifactKey = pgtype.Text{String: key, Valid: true}
+			if artifactKey != "" {
+				params.ArtifactKey = pgtype.Text{String: artifactKey, Valid: true}
 			}
 		}
 		if commentID := r.FormValue("comment_id"); commentID != "" {
@@ -650,7 +652,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			params.Width = pgtype.Int4{Int32: dimensions.Width, Valid: true}
 			params.Height = pgtype.Int4{Int32: dimensions.Height, Valid: true}
 		}
-		// A concurrent SoP resume can already have published this key.
+		// Another upload may already have published this artifact key.
 		// Reserve the new URL first and store bytes only for a new revision.
 		var link string
 		if params.ArtifactRevision.Valid {

@@ -507,6 +507,8 @@ CLI 配置文件包含可代表你访问 Multica 的令牌。不要提交到仓�
 
 ### 任务附件
 
+首次上传和每次在本地修改后都运行 `multica attachment upload review.html --issue MUL-123 --replace --output json`。同一任务下的同名文件保留原来的 `id` 和 `markdown_url`。每次替换都会递增 `artifact_revision`，并记录最新上传者的 `uploader_type` 和 `uploader_id`。省略 `--replace` 可另存一份快照。
+
 `issue create`、`issue update` 和 `issue comment add` 的每个 `--attachment` 接受一个完整文件路径，保留文件名中的逗号和双引号。多个文件须重复 flag，例如 `--attachment 'report,final.csv' --attachment notes.txt`。省略 flag 时不添加附件；显式传入空路径会报错。所有本地路径都通过检查后才开始上传。
 
 从旧 CSV 解析方式迁移：要添加两个文件，将 `--attachment a,b` 改为 `--attachment a --attachment b`。前一种写法现在只选择名为 `a,b` 的单个文件。旧用法 `--attachment '"report,final.csv"'` 中额外的 CSV 双引号也须移除，改用 `--attachment 'report,final.csv'`；只有文件名本身包含双引号时才保留。
@@ -624,7 +626,7 @@ CLI 配置文件包含可代表你访问 Multica 的令牌。不要提交到仓�
 | `user` | `profile get/update` | 查看或更新当前用户资料 | |
 | `login` | — | 浏览器登录并自动配置全部工作区 | `--token`（不带值时在终端交互式输入）；`--remote`（在另一台设备的浏览器中授权，粘贴登录码完成登录） |
 | `setup` | `cloud`（默认）、`self-host` | 保存服务地址、完成登录并启动守护进程 | `--remote`；`self-host`：`--server-url`、`--app-url`、`--port`、`--frontend-port` |
-| `attachment` | `download <attachment-id>`、`upload <path>` | 下载或上传附件 | `download`：`--output-dir`；`upload`：`--task` |
+| `attachment` | `download <attachment-id>`、`upload <path>` | 下载或上传附件 | `download`：`--output-dir`；`upload`：`--task`、`--issue`、`--replace`、`--artifact-key`、`--allow-external-file`、`--output` |
 | `config` | `show`、`set <key> <value>` | 查看或修改当前 profile 的本地配置 | 优先级：命令行 flag > 环境变量 > `config.json` > 内置默认；设为空串可清除 |
 | `update` | — | 更新 CLI 到最新版本 | |
 | `version` | — | 查看版本信息 | `--output`（`text` 或 `json`） |

@@ -507,6 +507,8 @@ CLI 설정 파일에는 사용자를 대신해 Multica에 접근할 수 있는 t
 
 ### 태스크 첨부 파일
 
+처음 업로드할 때와 로컬에서 수정할 때마다 `multica attachment upload review.html --issue MUL-123 --replace --output json` 명령을 실행하세요. 같은 작업에서 파일 이름이 같으면 `id`와 `markdown_url`이 유지됩니다. 교체할 때마다 `artifact_revision`이 1씩 증가하고 마지막 업로더의 `uploader_type`과 `uploader_id`가 기록됩니다. 별도 스냅샷으로 저장하려면 `--replace`를 생략하세요.
+
 `issue create`, `issue update`, `issue comment add`의 각 `--attachment`는 파일 이름에 쉼표나 큰따옴표가 들어 있어도 리터럴 파일 경로 하나로 받습니다. 여러 파일을 첨부하려면 `--attachment 'report,final.csv' --attachment notes.txt`처럼 flag를 반복합니다. flag를 생략하면 첨부하지 않으며, 빈 경로를 명시하면 오류가 발생합니다. 모든 로컬 경로를 확인한 뒤에 업로드를 시작합니다.
 
 이전 CSV 파싱 방식에서의 전환: 두 파일을 첨부할 때는 `--attachment a,b`를 `--attachment a --attachment b`로 바꾸세요. 앞의 표기는 이제 이름이 `a,b`인 단일 파일을 가리킵니다. 예전 우회 방식인 `--attachment '"report,final.csv"'`의 여분 CSV 큰따옴표도 제거하고, 파일 이름 자체에 큰따옴표가 들어 있는 경우가 아니라면 `--attachment 'report,final.csv'`를 사용하세요.
@@ -624,7 +626,7 @@ CLI 설정 파일에는 사용자를 대신해 Multica에 접근할 수 있는 t
 | `user` | `profile get/update` | 현재 사용자 profile 확인 또는 업데이트 | |
 | `login` | — | 브라우저에서 로그인하고 모든 워크스페이스 자동 설정 | `--token`(값을 함께 쓰지 않으면 터미널에서 대화형 입력), `--remote`(다른 기기의 브라우저에서 승인한 뒤 코드를 붙여넣어 로그인) |
 | `setup` | `cloud`(기본), `self-host` | 서비스 주소 저장, 로그인 완료, 데몬 시작 | `--remote`; `self-host`: `--server-url`, `--app-url`, `--port`, `--frontend-port` |
-| `attachment` | `download <attachment-id>`, `upload <path>` | 첨부 파일 다운로드 또는 업로드 | `download`: `--output-dir`. `upload`: `--task` |
+| `attachment` | `download <attachment-id>`, `upload <path>` | 첨부 파일 다운로드 또는 업로드 | `download`: `--output-dir`. `upload`: `--task`, `--issue`, `--replace`, `--artifact-key`, `--allow-external-file`, `--output` |
 | `config` | `show`, `set <key> <value>` | 현재 profile의 로컬 설정 확인 또는 변경 | 우선순위: 명령줄 flag > 환경 변수 > `config.json` > 내장 기본값. 빈 문자열로 설정하면 삭제 |
 | `update` | — | CLI를 최신 버전으로 업데이트 | |
 | `version` | — | 버전 정보 확인 | `--output`(`text` 또는 `json`) |

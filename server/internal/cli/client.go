@@ -534,11 +534,16 @@ type AttachmentResponse struct {
 	DownloadURL string `json:"download_url"`
 	// MarkdownURL is the durable, persistable URL to embed in markdown bodies
 	// (chat replies, comments). Unlike DownloadURL it never carries a TTL.
-	MarkdownURL string `json:"markdown_url"`
-	Filename    string `json:"filename"`
-	ContentType string `json:"content_type"`
-	SizeBytes   int64  `json:"size_bytes"`
-	CreatedAt   string `json:"created_at"`
+	MarkdownURL      string `json:"markdown_url"`
+	Filename         string `json:"filename"`
+	ContentType      string `json:"content_type"`
+	SizeBytes        int64  `json:"size_bytes"`
+	CreatedAt        string `json:"created_at"`
+	IssueID          string `json:"issue_id,omitempty"`
+	UploaderType     string `json:"uploader_type,omitempty"`
+	UploaderID       string `json:"uploader_id,omitempty"`
+	ArtifactRevision int64  `json:"artifact_revision,omitempty"`
+	ArtifactKey      string `json:"artifact_key,omitempty"`
 }
 
 // UploadFile uploads a file via multipart form to /api/upload-file.
@@ -557,6 +562,23 @@ func (c *APIClient) UploadFile(ctx context.Context, fileData []byte, filename st
 // issue exists, its `markdown_url` goes into the description, and the create
 // call binds it via `attachment_ids`.
 func (c *APIClient) UploadIssueAttachment(ctx context.Context, fileData []byte, filename string, issueID string) (AttachmentResponse, error) {
+	return c.uploadAttachment(ctx, fileData, filename, map[string]string{"issue_id": issueID})
+}
+
+// ReplaceIssueAttachment publishes one live file per issue and basename.
+// Reusing its current non-empty artifact key makes a retry a no-op.
+func (c *APIClient) ReplaceIssueAttachment(ctx context.Context, fileData []byte, filename, issueID, artifactKey string) (AttachmentResponse, error) {
+	return c.uploadAttachment(ctx, fileData, filename, map[string]string{
+		"issue_id": issueID, "issue_artifact": "replace", "artifact_key": artifactKey,
+	})
+}
+
+// UploadChatAttachment tags a file for the assistant reply produced by a chat task.
+func (c *APIClient) UploadChatAttachment(ctx context.Context, fileData []byte, filename, taskID string) (AttachmentResponse, error) {
+	return c.uploadAttachment(ctx, fileData, filename, map[string]string{"task_id": taskID})
+}
+
+func (c *APIClient) uploadAttachment(ctx context.Context, fileData []byte, filename string, fields map[string]string) (AttachmentResponse, error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 
@@ -568,9 +590,12 @@ func (c *APIClient) UploadIssueAttachment(ctx context.Context, fileData []byte, 
 		return AttachmentResponse{}, fmt.Errorf("write file data: %w", err)
 	}
 
-	if issueID != "" {
-		if err := writer.WriteField("issue_id", issueID); err != nil {
-			return AttachmentResponse{}, fmt.Errorf("write issue_id field: %w", err)
+	for name, value := range fields {
+		if value == "" {
+			continue
+		}
+		if err := writer.WriteField(name, value); err != nil {
+			return AttachmentResponse{}, fmt.Errorf("write %s field: %w", name, err)
 		}
 	}
 
@@ -587,70 +612,7 @@ func (c *APIClient) UploadIssueAttachment(ctx context.Context, fileData []byte, 
 
 	// Honor a longer context deadline for large files: callers widen the
 	// context for uploads, which the default client timeout would shadow.
-	// Same shape as UploadChatAttachment / UploadFileWithURL.
-	httpClient := c.HTTPClient
-	if deadline, ok := ctx.Deadline(); ok {
-		remaining := time.Until(deadline)
-		if remaining > httpClient.Timeout {
-			clientCopy := *httpClient
-			clientCopy.Timeout = remaining
-			httpClient = &clientCopy
-		}
-	}
-
-	resp, err := httpClient.Do(req)
-	err = wrapTransport(req, err)
-	if err != nil {
-		return AttachmentResponse{}, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		return AttachmentResponse{}, newHTTPError(http.MethodPost, "/api/upload-file", resp)
-	}
-
-	var result AttachmentResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return AttachmentResponse{}, fmt.Errorf("decode upload response: %w", wrapBodyRead(req, err))
-	}
-	if result.ID == "" {
-		return AttachmentResponse{}, fmt.Errorf("upload response missing attachment id")
-	}
-	return result, nil
-}
-
-// UploadChatAttachment uploads a file via multipart form to /api/upload-file
-// tagged with a chat task (task_id). The server binds the row to the assistant
-// reply that task produces on completion. Returns the full AttachmentResponse
-// (id + markdown_url) so the agent can embed the image inline in its reply.
-func (c *APIClient) UploadChatAttachment(ctx context.Context, fileData []byte, filename, taskID string) (AttachmentResponse, error) {
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-
-	part, err := writer.CreateFormFile("file", filepath.Base(filename))
-	if err != nil {
-		return AttachmentResponse{}, fmt.Errorf("create form file: %w", err)
-	}
-	if _, err := part.Write(fileData); err != nil {
-		return AttachmentResponse{}, fmt.Errorf("write file data: %w", err)
-	}
-	if taskID != "" {
-		if err := writer.WriteField("task_id", taskID); err != nil {
-			return AttachmentResponse{}, fmt.Errorf("write task_id field: %w", err)
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return AttachmentResponse{}, fmt.Errorf("close multipart writer: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/upload-file", &body)
-	if err != nil {
-		return AttachmentResponse{}, err
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	c.setHeaders(req)
-
-	// Honor a longer context deadline for large images, same as UploadFileWithURL.
+	// Same shape as UploadFileWithURL.
 	httpClient := c.HTTPClient
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline)

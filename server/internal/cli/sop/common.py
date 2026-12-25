@@ -5,7 +5,6 @@ from pathlib import Path
 import subprocess
 import tempfile
 from urllib.request import Request, urlopen
-import uuid
 
 MULTICA = os.environ.get('MULTICA_CLI_PATH') or 'multica'
 CONFIG_KEY = 'featssship.config'
@@ -77,18 +76,11 @@ def read_config(reference):
         return json.loads(download_config(reference, directory).read_text())
 
 
-def upload_issue_file(reference, content, *, artifact_key=None):
-    content_type = 'application/json' if reference['filename'].endswith('.json') else 'text/html'
-    fields = {'issue_id': reference['issue_id']}
-    if artifact_key:
-        fields.update(issue_artifact='sop-state', artifact_key=artifact_key)
-    boundary = 'sop-' + uuid.uuid4().hex
-    body = b''.join((f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n').encode()
-                    for key, value in fields.items())
-    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{reference["filename"]}"\r\n'
-             f'Content-Type: {content_type}\r\n\r\n').encode()
-    body += content.encode() + f'\r\n--{boundary}--\r\n'.encode()
-    return request('/api/upload-file', body, 'multipart/form-data; boundary=' + boundary)
+def upload_issue_file(reference, content, *flags):
+    with tempfile.TemporaryDirectory(prefix='.sop-', dir=Path.cwd()) as directory:
+        path = Path(directory) / Path(reference['filename']).name
+        path.write_bytes(content.encode())
+        return cli('attachment', 'upload', str(path), '--issue', reference['issue_id'], *flags)
 
 
 def _publish_attachment(reference, row, parent, message):

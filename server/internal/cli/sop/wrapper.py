@@ -684,7 +684,7 @@ def publish_artifacts(context, controller, result):
             key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
             if context.get('artifact_key') != key:
                 upload_issue_file({'issue_id': context['issue_id'], 'filename': controller.SOP_NAME + '-state.html'},
-                                  state_artifact(context, controller, result), artifact_key=key)
+                                  state_artifact(context, controller, result), '--replace', '--artifact-key', key)
         except Exception as error:
             print(redact('State diagram update failed: ' + str(error)), file=sys.stderr)
     if result.get('error') or not hasattr(controller, 'artifacts') or not (shifted or result.get('accepted') and not resume):

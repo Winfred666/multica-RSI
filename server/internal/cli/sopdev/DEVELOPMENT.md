@@ -87,7 +87,8 @@ Outside a task, pass `--issue <id>` on each call. Within a task, the current
 issue is the default. Use `--thread <comment-id>` to select a question thread.
 
 Open `<sop>-state.html` in the issue’s Deliverables to see the current state,
-owner and next step. The engine publishes directly to Multica on first entry,
+owner and next step. The engine uses `attachment upload --issue <id> --replace`
+with an artifact key to publish on first entry,
 transitions, completion and the first resume in each task, even in the same
 phase. Repeating a bare call or `init` in the same task skips rendering and
 uploading when the guidance and owner are unchanged. The link stays valid

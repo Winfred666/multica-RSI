@@ -12,6 +12,7 @@ WITH inserted AS (
   )
   ON CONFLICT (issue_id, filename) WHERE artifact_revision IS NOT NULL
   DO UPDATE SET url = excluded.url, size_bytes = excluded.size_bytes,
+    width = excluded.width, height = excluded.height,
     content_type = excluded.content_type, uploader_type = excluded.uploader_type,
     uploader_id = excluded.uploader_id, created_at = clock_timestamp(),
     artifact_revision = attachment.artifact_revision + 1, artifact_key = excluded.artifact_key
@@ -39,7 +40,7 @@ SELECT inserted.*,
        COALESCE((SELECT revision FROM bumped_comment), 0)::bigint AS comment_revision
 FROM inserted
 UNION ALL
--- Concurrent resumes may have observed the same old revision. Return the
+-- Concurrent publishers may have used the same artifact key. Return the
 -- winner without a revision bump, object write or notification.
 SELECT a.*, ''::text, 0::bigint, 0::bigint
 FROM attachment a

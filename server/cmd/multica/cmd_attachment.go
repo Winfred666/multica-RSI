@@ -34,19 +34,16 @@ var attachmentDownloadCmd = &cobra.Command{
 
 var attachmentUploadCmd = &cobra.Command{
 	Use:   "upload <path>",
-	Short: "Upload a file to attach to your chat reply",
-	Long: `Upload a local file so it is attached to the reply of the current chat task.
+	Short: "Upload a file to an issue or chat reply",
+	Long: `With --issue, upload a local file directly to the issue. Add --replace on
+every upload to keep one deliverable per issue and filename. Edit the file
+locally and repeat the command. Its id and markdown_url stay the same.
+Without --replace each issue upload creates a separate snapshot.
 
-Intended for agents running inside a chat task: the file is tagged with the
-task and, when the task completes, the server binds it to the assistant reply
-it produces — it appears as an attachment card below your reply even if you
-paste nothing. The command also returns a markdown snippet you may paste on its
-own line to place the item: files use !file[name](url) (a card), images use
-![name](url) (inline).
-
-The task id is read from MULTICA_TASK_ID (set by the daemon inside a task);
-override it with --task when needed.`,
-	Example: `  # Attach an image to the current chat reply
+With no --issue, attach the file to the current chat reply. The task defaults
+to MULTICA_TASK_ID. Use the returned markdown snippet to place the file
+inline in the reply.`,
+	Example: `  $ multica attachment upload review.html --issue MUL-123 --replace
   $ multica attachment upload ./chart.png`,
 	Args: exactArgs(1),
 	RunE: runAttachmentUpload,
@@ -57,7 +54,17 @@ func init() {
 	attachmentCmd.AddCommand(attachmentUploadCmd)
 
 	attachmentDownloadCmd.Flags().StringP("output-dir", "o", ".", "Directory to save the downloaded file")
-	attachmentUploadCmd.Flags().String("task", "", "Chat task id to attach to (defaults to MULTICA_TASK_ID)")
+	registerAttachmentUploadFlags(attachmentUploadCmd)
+}
+
+func registerAttachmentUploadFlags(cmd *cobra.Command) {
+	cmd.Flags().String("task", "", "Chat task id to attach to (defaults to MULTICA_TASK_ID)")
+	cmd.Flags().String("issue", "", "Issue key or UUID to attach to")
+	cmd.Flags().Bool("replace", false, "Create or replace the issue deliverable with this filename")
+	cmd.Flags().String("artifact-key", "", "Skip replacement if this key matches the current revision (up to 64 bytes)")
+	cmd.Flags().Bool("allow-external-file", false, "Allow issue uploads from outside the current working directory")
+	cmd.Flags().String("output", "json", "Output format (json)")
+	cmd.MarkFlagsMutuallyExclusive("issue", "task")
 }
 
 func runAttachmentUpload(cmd *cobra.Command, args []string) error {
@@ -66,17 +73,34 @@ func runAttachmentUpload(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	taskID, _ := cmd.Flags().GetString("task")
-	if taskID == "" {
-		taskID = client.TaskID
+	if output, _ := cmd.Flags().GetString("output"); output != "json" {
+		return fmt.Errorf("attachment upload supports only --output json")
 	}
-	if taskID == "" {
-		return fmt.Errorf("no chat task in context: run inside a chat task (MULTICA_TASK_ID set) or pass --task <id>")
-	}
-
 	path := args[0]
 	if isHTTPURL(path) {
 		return fmt.Errorf("upload accepts a local file path, not a URL: %s", path)
+	}
+	toIssue := cmd.Flags().Changed("issue")
+	taskID, _ := cmd.Flags().GetString("task")
+	replace, _ := cmd.Flags().GetBool("replace")
+	key, _ := cmd.Flags().GetString("artifact-key")
+	if key != "" && !replace {
+		return fmt.Errorf("--artifact-key requires --replace")
+	}
+	if toIssue {
+		if err := ensureAttachmentWithinWorkdir(cmd, path); err != nil {
+			return err
+		}
+	} else {
+		if replace {
+			return fmt.Errorf("--replace requires --issue")
+		}
+		if taskID == "" {
+			taskID = client.TaskID
+		}
+		if taskID == "" {
+			return fmt.Errorf("no chat task in context: pass --issue <id> or specify a chat task via --task or MULTICA_TASK_ID")
+		}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -86,7 +110,21 @@ func runAttachmentUpload(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cli.AtLeastAPITimeout(60*time.Second))
 	defer cancel()
 
-	att, err := client.UploadChatAttachment(ctx, data, path, taskID)
+	var att cli.AttachmentResponse
+	if toIssue {
+		issue, _ := cmd.Flags().GetString("issue")
+		ref, resolveErr := resolveIssueRef(ctx, client, issue)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		if replace {
+			att, err = client.ReplaceIssueAttachment(ctx, data, path, ref.ID, key)
+		} else {
+			att, err = client.UploadIssueAttachment(ctx, data, path, ref.ID)
+		}
+	} else {
+		att, err = client.UploadChatAttachment(ctx, data, path, taskID)
+	}
 	if err != nil {
 		return fmt.Errorf("upload attachment: %w", err)
 	}
@@ -94,6 +132,12 @@ func runAttachmentUpload(cmd *cobra.Command, args []string) error {
 	filename := filepath.Base(path)
 	markdown := attachmentMarkdown(filename, att.ContentType, att.MarkdownURL)
 	fmt.Fprintln(os.Stderr, "Uploaded:", filename)
+	if toIssue {
+		return cli.PrintJSON(os.Stdout, struct {
+			cli.AttachmentResponse
+			Markdown string `json:"markdown"`
+		}{att, markdown})
+	}
 
 	return cli.PrintJSON(os.Stdout, map[string]any{
 		"id":           att.ID,
