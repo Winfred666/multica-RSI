@@ -16,6 +16,11 @@ import (
 )
 
 func (d *Daemon) executeRemoteSOP(ctx context.Context, task Task) (TaskResult, error) {
+	// The server only resolves uncached skills while the task is preparing.
+	if err := d.ensureTaskSkillBundles(ctx, &task); err != nil {
+		d.reportRemoteSOPError(ctx, task, "", err)
+		return TaskResult{}, err
+	}
 	if _, err := d.client.StartTask(ctx, task); err != nil {
 		return TaskResult{}, err
 	}
@@ -102,9 +107,6 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 		return "", 1, err
 	}
 	defer os.RemoveAll(configDir)
-	if err := d.ensureTaskSkillBundles(ctx, &task); err != nil {
-		return "", 1, err
-	}
 	skillsDir := filepath.Join(configDir, "skills")
 	if task.Agent != nil && len(task.Agent.Skills) > 0 {
 		if err := execenv.WriteTaskSkills(skillsDir, convertSkillsForEnv(task.Agent.Skills)); err != nil {
