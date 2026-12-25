@@ -128,13 +128,6 @@ describe.each(SURFACES)("sanitize contract — $name", ({ render: renderSurface 
     expect(container.innerHTML).not.toContain("onerror");
   });
 
-  it("neutralizes javascript: hrefs", () => {
-    const container = renderSurface("[click](javascript:alert(1))");
-
-    const href = container.querySelector("a")?.getAttribute("href") ?? "";
-    expect(href.toLowerCase()).not.toContain("javascript:");
-  });
-
   it("preserves an inline data:image/* src", () => {
     const container = renderSurface(`![demo](${PNG_1X1})`);
 

@@ -217,15 +217,16 @@ function createComponents(
 
       const handleClick = (e: React.MouseEvent): void => {
         e.preventDefault()
-        if (href) {
+        const target = e.currentTarget.getAttribute('href')
+        if (target) {
           // Check if it's a file path
-          if (FILE_PATH_REGEX.test(href) && onFileClick) {
-            onFileClick(href)
+          if (FILE_PATH_REGEX.test(target) && onFileClick) {
+            onFileClick(target)
           } else if (onUrlClick) {
-            onUrlClick(href)
+            onUrlClick(target)
           } else {
             // Default: open in new window
-            window.open(href, '_blank', 'noopener,noreferrer')
+            window.open(target, '_blank', 'noopener,noreferrer')
           }
         }
       }
