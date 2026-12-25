@@ -281,7 +281,8 @@ function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
     <a
       href={href}
       onClick={(e) => {
-        if (!href) {
+        const target = e.currentTarget.getAttribute("href");
+        if (!target) {
           e.preventDefault();
           return;
         }
@@ -291,22 +292,23 @@ function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
         const modified = e.metaKey || e.ctrlKey || e.shiftKey;
         if (isAttachmentLink && (desktopTabs || !modified)) {
           e.preventDefault();
-          attachmentLink.open(href);
+          attachmentLink.open(target);
           return;
         }
         if (!desktopTabs && modified) return;
         e.preventDefault();
-        openLink(href, slug, appOrigin, resolveClickIntent(e));
+        openLink(target, slug, appOrigin, resolveClickIntent(e));
       }}
       onAuxClick={(e) => {
-        if (e.button !== 1 || !href) return;
+        const target = e.currentTarget.getAttribute("href");
+        if (e.button !== 1 || !target) return;
         // Web: native middle click on a real anchor already opens a
         // background tab. Desktop: the native window-open request dead-ends
         // (denied, then dropped by the http/https allowlist), so route it.
         if (!desktopTabs) return;
         e.preventDefault();
-        if (attachmentLink.open(href)) return;
-        openLink(href, slug, appOrigin, "background-tab");
+        if (attachmentLink.open(target)) return;
+        openLink(target, slug, appOrigin, "background-tab");
       }}
     >
       {children}

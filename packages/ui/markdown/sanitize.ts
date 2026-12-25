@@ -1,22 +1,6 @@
-import { defaultUrlTransform } from 'react-markdown'
 import { defaultSchema, type Options } from 'rehype-sanitize'
 
-/**
- * Canonical sanitize schema + URL transform for every product-level Markdown
- * renderer (Chat via ui/markdown/Markdown.tsx, Issue/Comment via
- * views/editor/readonly-content.tsx).
- *
- * This is the ONLY copy. Both renderers previously carried a verbatim fork of
- * this schema, which had already drifted — the readonly fork whitelisted <mark>
- * for `==highlight==` and the chat fork did not. A security-relevant allow-list
- * maintained in two places means any future XSS fix has to land twice, and
- * missing one is a hole. Adding a surface means importing this, never copying
- * it (MUL-4922).
- *
- * The two gates below must agree on what a valid inline image is:
- * `protocols.src` + `attributes.img` (sanitize) and `markdownUrlTransform`
- * (react-markdown). Change them together.
- */
+/** Shared by UI Markdown and RichContent (chat, comments and issue descriptions). */
 export const markdownSanitizeSchema: Options = {
   ...defaultSchema,
   // Allow <mark> (text highlight) — emitted by highlightToHtml from `==text==`.
@@ -24,7 +8,7 @@ export const markdownSanitizeSchema: Options = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'mark'],
   protocols: {
     ...defaultSchema.protocols,
-    href: [...(defaultSchema.protocols?.href ?? []), 'mention', 'slash'],
+    href: undefined,
     // Permit inline data-URI images (QR codes, charts, base64 screenshots).
     // The scheme gate only allows `data:` through here; attributes.img below
     // narrows it to image/* so non-image data URIs are still rejected.
@@ -61,16 +45,7 @@ export const markdownSanitizeSchema: Options = {
   },
 }
 
-/**
- * Allows Multica internal protocols and inline images through react-markdown's
- * URL gate while keeping default security for everything else.
- */
+// React Markdown otherwise applies its own protocol filter after rehype.
 export function markdownUrlTransform(url: string): string {
-  if (url.startsWith('mention://')) return url
-  if (url.startsWith('slash://skill/')) return url
-  // defaultUrlTransform strips every data: URL to '', which would blank the src
-  // even after rehype-sanitize keeps it. Kept in sync with the image/* narrowing
-  // in markdownSanitizeSchema so both gates agree on what a valid inline image is.
-  if (/^data:image\//i.test(url)) return url
-  return defaultUrlTransform(url)
+  return url
 }
