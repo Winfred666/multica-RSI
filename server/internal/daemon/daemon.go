@@ -9813,7 +9813,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// requires Prepare-time managed-env provenance and a daemon-owned marker
 	// before allowing reuse, so a pre-fix leader session recorded against
 	// local_directory still fails closed.
-	var agentMcpConfig json.RawMessage
 	var effectiveMcpConfig json.RawMessage
 	var claudeMcpOverlayOnly bool
 	var codexMcpAuthHome string
@@ -9872,7 +9871,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		)
 		hasExtraLocalMCP := len(remoteMCPHandlers) > 0 || pluginHookHandler != nil
 		if task.Agent != nil {
-			agentMcpConfig = task.Agent.McpConfig
+			agentMcpConfig := task.Agent.McpConfig
 			if !loadsManagedMcp && task.Agent.AppsOverlayMerged {
 				// Before the runtime merge: with nothing of the user's left, the
 				// run must inherit the runtime's own configuration untouched.
@@ -9886,7 +9885,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 				// Apps. Workspace bindings are already in the pre-Apps config, and
 				// remote servers and plugin hooks still require the managed path.
 				claudeMcpOverlayOnly = true
-			} else if merged, mergeErr := mergeRuntimeAndAgentMcpConfig(provider, resolvedVersion, agentMcpConfig, sanitizeAgentEnv(task.Agent.CustomEnv)); mergeErr != nil {
+			} else if merged, mergeErr := taskMcpConfig(provider, resolvedVersion, agentMcpConfig, hasExtraLocalMCP, sanitizeAgentEnv(task.Agent.CustomEnv)); mergeErr != nil {
 				taskLog.Warn("mcp_config: runtime merge failed; using agent configuration only",
 					"provider", provider,
 					"error", mergeErr,

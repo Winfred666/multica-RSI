@@ -281,6 +281,33 @@ func TestMergeRuntimeAndAgentMcpConfigClaudeCombinesAndAgentWins(t *testing.T) {
 	}
 }
 
+func TestCodexPluginInheritsRuntimeMcpWithoutAgentConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	config := "[mcp_servers.siyuan]\ncommand = 'local-client'\n"
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plugin := json.RawMessage(`{"mcpServers":{"multica-plugins":{"url":"http://localhost/mcp"}}}`)
+	for _, base := range []json.RawMessage{nil, json.RawMessage("null")} {
+		runtimeConfig, err := taskMcpConfig("codex", "", base, true, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := mergeTaskRemoteMCPConfig(runtimeConfig, plugin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct{ McpServers map[string]map[string]any }
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.McpServers["siyuan"]["command"] != "local-client" || doc.McpServers["multica-plugins"]["url"] != "http://localhost/mcp" {
+			t.Fatalf("expected both local and plugin servers, got %s", raw)
+		}
+	}
+}
+
 func TestMergeRuntimeAndAgentMcpConfigCodexNormalizesHeaders(t *testing.T) {
 	home := t.TempDir()
 	redirectTestHome(t, home)

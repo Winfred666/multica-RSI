@@ -31,6 +31,15 @@ func inheritsRuntimeMcpConfig(raw json.RawMessage) bool {
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
+// Codex replaces its native tables when the session proxy adds a managed
+// plugin or remote server. Load the native base before binding proxy routes.
+func taskMcpConfig(provider, cliVersion string, base json.RawMessage, hasLocalOverlay bool, env map[string]string) (json.RawMessage, error) {
+	if provider == "codex" && hasLocalOverlay && inheritsRuntimeMcpConfig(base) {
+		base = json.RawMessage(`{"mcpServers":{}}`)
+	}
+	return mergeRuntimeAndAgentMcpConfig(provider, cliVersion, base, env)
+}
+
 // mergeRuntimeAndAgentMcpConfig builds the task-local MCP configuration used
 // when an agent has MCP servers managed by Multica. customEnv is the agent's
 // sanitized custom_env, so provider config locations follow the same
