@@ -9097,7 +9097,6 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// requires Prepare-time managed-env provenance and a daemon-owned marker
 	// before allowing reuse, so a pre-fix leader session recorded against
 	// local_directory still fails closed.
-	var agentMcpConfig json.RawMessage
 	var effectiveMcpConfig json.RawMessage
 	var cursorMcpAuthSource string
 	var cursorMcpAuthStore string
@@ -9164,23 +9163,11 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 	}
 	if task.Agent != nil {
-		agentMcpConfig = task.Agent.McpConfig
-		effectiveMcpConfig = agentMcpConfig
-		if merged, mergeErr := mergeRuntimeAndAgentMcpConfig(provider, resolvedVersion, agentMcpConfig, sanitizeAgentEnv(task.Agent.CustomEnv)); mergeErr != nil {
-			taskLog.Warn("mcp_config: runtime merge failed; using agent configuration only",
-				"provider", provider,
-				"error", mergeErr,
-			)
-		} else {
-			effectiveMcpConfig = merged
+		merged, mergeErr := taskMcpConfig(provider, resolvedVersion, task.Agent.McpConfig, remoteMCPConfig, sanitizeAgentEnv(task.Agent.CustomEnv), taskLog)
+		if mergeErr != nil {
+			return TaskResult{}, fmt.Errorf("merge Remote MCP broker configuration: %w", mergeErr)
 		}
-		if len(remoteMCPConfig) > 0 {
-			merged, mergeErr := mergeTaskRemoteMCPConfig(effectiveMcpConfig, remoteMCPConfig)
-			if mergeErr != nil {
-				return TaskResult{}, fmt.Errorf("merge Remote MCP broker configuration: %w", mergeErr)
-			}
-			effectiveMcpConfig = merged
-		}
+		effectiveMcpConfig = merged
 		if provider == "cursor" {
 			cursorMcpAuthSource = strings.TrimSpace(task.Agent.CustomEnv[execenv.CursorMcpAuthSourceEnv])
 			cursorMcpAuthStore = execenv.CursorMcpAuthStorePath(d.cfg.Profile, task.AgentID)

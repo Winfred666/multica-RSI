@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -25,6 +26,25 @@ type runtimeLocalMcpServerSummary struct {
 	Enabled   bool   `json:"enabled"`
 }
 
+func inheritsRuntimeMcpConfig(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func taskMcpConfig(provider, cliVersion string, base, overlay json.RawMessage, env map[string]string, logger *slog.Logger) (json.RawMessage, error) {
+	// Codex replaces native tables whenever a managed block exists. A plugin
+	// or remote broker alone must therefore trigger the runtime merge too.
+	if provider == "codex" && len(overlay) > 0 && inheritsRuntimeMcpConfig(base) {
+		base, overlay = overlay, nil
+	}
+	merged, err := mergeRuntimeAndAgentMcpConfig(provider, cliVersion, base, env)
+	if err != nil {
+		logger.Warn("mcp_config: runtime merge failed; using agent configuration only", "provider", provider, "error", err)
+		merged = base
+	}
+	return mergeTaskRemoteMCPConfig(merged, overlay)
+}
+
 // mergeRuntimeAndAgentMcpConfig builds the task-local MCP configuration used
 // when an agent has MCP servers managed by Multica. customEnv is the agent's
 // sanitized custom_env, so provider config locations follow the same
@@ -38,8 +58,7 @@ type runtimeLocalMcpServerSummary struct {
 // task-local config so adding one managed server no longer disables unrelated
 // runtime servers.
 func mergeRuntimeAndAgentMcpConfig(provider, cliVersion string, agentConfig json.RawMessage, customEnv map[string]string) (json.RawMessage, error) {
-	trimmed := bytes.TrimSpace(agentConfig)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+	if inheritsRuntimeMcpConfig(agentConfig) {
 		return agentConfig, nil
 	}
 
@@ -52,7 +71,7 @@ func mergeRuntimeAndAgentMcpConfig(provider, cliVersion string, agentConfig json
 	}
 
 	var agentDocument map[string]any
-	if err := json.Unmarshal(trimmed, &agentDocument); err != nil {
+	if err := json.Unmarshal(agentConfig, &agentDocument); err != nil {
 		return nil, fmt.Errorf("parse agent MCP config: %w", err)
 	}
 	agentServers := map[string]any{}

@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -219,6 +220,29 @@ func TestMergeRuntimeAndAgentMcpConfigClaudeCombinesAndAgentWins(t *testing.T) {
 	}
 	if got := document.McpServers["paper"]["url"]; got != "http://127.0.0.1:29979/mcp" {
 		t.Fatalf("plugin server url = %#v", got)
+	}
+}
+
+func TestCodexPluginInheritsRuntimeMcpWithoutAgentConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	config := "[mcp_servers.siyuan]\ncommand = 'local-client'\n"
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plugin := json.RawMessage(`{"mcpServers":{"multica-plugins":{"url":"http://localhost/mcp"}}}`)
+	for _, base := range []json.RawMessage{nil, json.RawMessage("null")} {
+		raw, err := taskMcpConfig("codex", "", base, plugin, nil, slog.Default())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct{ McpServers map[string]map[string]any }
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.McpServers["siyuan"]["command"] != "local-client" || doc.McpServers["multica-plugins"]["url"] != "http://localhost/mcp" {
+			t.Fatalf("expected both local and plugin servers, got %s", raw)
+		}
 	}
 }
 
