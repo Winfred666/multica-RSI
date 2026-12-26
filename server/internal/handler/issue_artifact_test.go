@@ -77,6 +77,12 @@ func TestIssueArtifactAttachment(t *testing.T) {
 	if rows := inventory(); len(rows) != 1 || rows[0].ID != first.ID || rows[0].ArtifactRevision != 2 || rows[0].UploaderID != agent {
 		t.Fatalf("expected one current review: %+v", rows)
 	}
+	var detail IssueResponse
+	get := withURLParam(newRequest(http.MethodGet, "/api/issues/"+issue, nil), "id", issue)
+	testutil.Call(t, testHandler.GetIssue, get).Want(http.StatusOK).JSON(&detail)
+	if len(detail.Attachments) != 1 || detail.Attachments[0].ID != first.ID || detail.Attachments[0].ArtifactRevision != 2 {
+		t.Fatalf("issue detail lost the live deliverable: %+v", detail.Attachments)
+	}
 	createCommentWithAttachment(t, testHandler, issue, first.ID).Want(http.StatusConflict)
 	if dbfx.Count(t, "SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1", rule) != 0 ||
 		dbfx.Count(t, "SELECT count(*) FROM comment WHERE issue_id=$1", issue) != 0 {
@@ -103,6 +109,18 @@ func TestIssueArtifactAttachment(t *testing.T) {
 	updated := upload(agent, issue, diagram, "done", keyed, http.StatusOK)
 	if updated.ID != originalDiagram.ID || updated.ArtifactRevision != 2 || content(updated.ID) != "done" {
 		t.Fatalf("diagram update: %+v", updated)
+	}
+	var diagramDetail IssueResponse
+	diagramGet := withURLParam(newRequest(http.MethodGet, "/api/issues/"+issue, nil), "id", issue)
+	testutil.Call(t, testHandler.GetIssue, diagramGet).Want(http.StatusOK).JSON(&diagramDetail)
+	var liveDiagram AttachmentResponse
+	for _, att := range diagramDetail.Attachments {
+		if att.ID == originalDiagram.ID {
+			liveDiagram = att
+		}
+	}
+	if liveDiagram.ID != originalDiagram.ID || liveDiagram.ArtifactRevision != 2 {
+		t.Fatalf("issue detail lost the live diagram: %+v", diagramDetail.Attachments)
 	}
 	if rows := inventory(); len(rows) != 3 || dbfx.Count(t, "SELECT count(*) FROM issue_wakeup_receipt WHERE wakeup_id=$1", rule) == 0 {
 		t.Fatalf("inventory or ordinary attachment wakeup changed: %+v", rows)

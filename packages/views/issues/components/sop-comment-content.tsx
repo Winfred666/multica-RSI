@@ -1,4 +1,5 @@
 "use client";
+import { CommentBodyContent } from "./agent-question-card";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ export function SOPCommentContent({ issueId, entry, currentUserId, raw = false }
     if (link) return raw
       ? <pre className="overflow-x-auto whitespace-pre-wrap break-all font-mono text-caption">{entry.content}</pre>
       : <SOPSourceThread entry={entry} link={link} currentUserId={currentUserId} />;
-    return <ReadonlyContent content={entry.content ?? ""} attachments={entry.attachments} />;
+    return <CommentBodyContent issueId={issueId} entry={entry} />;
   }
   return question.kind === "remote"
     ? <pre className={`overflow-x-auto whitespace-pre-wrap break-all font-mono text-caption${raw ? "" : " rounded-md bg-muted/50 p-3"}`}>{raw ? entry.content : [question.sop, ...question.args].join(" ")}</pre>

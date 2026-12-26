@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -26,23 +25,19 @@ type runtimeLocalMcpServerSummary struct {
 	Enabled   bool   `json:"enabled"`
 }
 
+// Only an absent or null config inherits. An empty object is still managed.
 func inheritsRuntimeMcpConfig(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
-func taskMcpConfig(provider, cliVersion string, base, overlay json.RawMessage, env map[string]string, logger *slog.Logger) (json.RawMessage, error) {
-	// Codex replaces native tables whenever a managed block exists. A plugin
-	// or remote broker alone must therefore trigger the runtime merge too.
-	if provider == "codex" && len(overlay) > 0 && inheritsRuntimeMcpConfig(base) {
-		base, overlay = overlay, nil
+// Codex replaces its native tables when the session proxy adds a managed
+// plugin or remote server. Load the native base before binding proxy routes.
+func taskMcpConfig(provider, cliVersion string, base json.RawMessage, hasLocalOverlay bool, env map[string]string) (json.RawMessage, error) {
+	if provider == "codex" && hasLocalOverlay && inheritsRuntimeMcpConfig(base) {
+		base = json.RawMessage(`{"mcpServers":{}}`)
 	}
-	merged, err := mergeRuntimeAndAgentMcpConfig(provider, cliVersion, base, env)
-	if err != nil {
-		logger.Warn("mcp_config: runtime merge failed; using agent configuration only", "provider", provider, "error", err)
-		merged = base
-	}
-	return mergeTaskRemoteMCPConfig(merged, overlay)
+	return mergeRuntimeAndAgentMcpConfig(provider, cliVersion, base, env)
 }
 
 // mergeRuntimeAndAgentMcpConfig builds the task-local MCP configuration used
@@ -360,6 +355,9 @@ func loadRuntimeMcpServerConfigs(provider, cliVersion string, customEnv map[stri
 		// pi is intentionally absent. The CLI reads ~/.pi/agent/mcp.json on its
 		// own, and a project .pi/mcp.json replaces entries with the same name.
 		// Copying the user file into the task file would start those servers twice.
+		//
+		// antigravity is intentionally absent for the same reason: agy always
+		// loads ~/.gemini/config/mcp_config.json next to the managed set.
 		return map[string]any{}, false, nil
 	}
 
@@ -443,9 +441,18 @@ func readClaudePluginMcpServers(installPath string) map[string]any {
 			if json.Unmarshal(raw, &cfg) != nil {
 				continue
 			}
-			if servers, ok := nestedRuntimeMcpMap(cfg, "mcpServers"); ok {
-				add(servers)
+			servers, ok := nestedRuntimeMcpMap(cfg, "mcpServers")
+			if !ok {
+				// Claude Code also accepts a file that maps server names
+				// directly, without the mcpServers wrapper.
+				servers = map[string]any{}
+				for name, entry := range cfg {
+					if _, isServer := entry.(map[string]any); isServer {
+						servers[name] = entry
+					}
+				}
 			}
+			add(servers)
 		}
 	}
 
@@ -513,6 +520,11 @@ func listRuntimeLocalMcpServers(provider, cliVersion string) ([]runtimeLocalMcpS
 			return []runtimeLocalMcpServerSummary{}, true, nil
 		}
 		key, source, format = "mcpServers", "User config", "json"
+	case "antigravity":
+		// Inventory only. agy loads this file on every run by itself, and an
+		// entry here wins a same-name clash with a managed server, which the
+		// backend turns into a failed run (see antigravity_mcp.go).
+		path, key, source, format = filepath.Join(home, ".gemini", "config", "mcp_config.json"), "mcpServers", "User config", "json"
 	case "codearts":
 		path, key, source, format = codeArtsUserConfigPath(home), "mcp", "User config", "jsonc"
 	case "codebuddy":
@@ -640,6 +652,10 @@ func readRuntimeMcpDocument(path, format string) (map[string]any, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read runtime MCP config: %w", err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		// An empty file configures no servers; agy, for one, creates it empty.
+		return nil, nil
 	}
 	cfg, err := unmarshalRuntimeMcpConfig(raw, format)
 	if err != nil {
@@ -791,6 +807,10 @@ func runtimeMcpTransport(entry map[string]any) string {
 		return "stdio"
 	}
 	if _, ok := entry["url"]; ok {
+		return "http"
+	}
+	if _, ok := entry["serverUrl"]; ok {
+		// Antigravity's legacy spelling of url.
 		return "http"
 	}
 	return "unknown"

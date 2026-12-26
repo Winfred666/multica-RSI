@@ -233,7 +233,7 @@ func TestSetAgentRuntimeSkillEnabledPersistsScopedOverride(t *testing.T) {
 		t.Fatalf("create agent: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM agent WHERE id = $1`, agentID)
+		testPool.Exec(context.Background(), testutil.DeleteAgentByID, agentID)
 	})
 
 	setEnabled := func(enabled bool) *httptest.ResponseRecorder {
@@ -315,7 +315,7 @@ func insertHandlerTestSkill(t *testing.T, namePrefix, content string) string {
 		t.Fatalf("insert skill: %v", err)
 	}
 	t.Cleanup(func() {
-		testPool.Exec(context.Background(), `DELETE FROM skill WHERE id = $1`, id)
+		testPool.Exec(context.Background(), testutil.DeleteSkillByID, id)
 	})
 	return id
 }

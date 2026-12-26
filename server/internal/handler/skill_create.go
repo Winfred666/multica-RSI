@@ -20,6 +20,9 @@ type skillCreateInput struct {
 	Content     string
 	Config      any
 	Files       []CreateSkillFileRequest
+	// Access is who may view the new skill; the zero value is the whole
+	// workspace.
+	Access skillAccess
 
 	IsSystemSkill bool
 	// VersionSource labels the skill's first version. Empty means
@@ -41,6 +44,11 @@ func createSkillWithFilesInTx(ctx context.Context, qtx *db.Queries, input skillC
 		config = []byte("{}")
 	}
 
+	visibility, visibleTo := skillVisibilityWorkspace, []pgtype.UUID{}
+	if input.Access.restricted() {
+		visibility = skillVisibilityMembers
+		visibleTo = append(visibleTo, input.Access.VisibleTo...)
+	}
 	skill, err := qtx.CreateSkill(ctx, db.CreateSkillParams{
 		WorkspaceID: input.WorkspaceID,
 		Name:        sanitizeNullBytes(input.Name),
@@ -48,6 +56,8 @@ func createSkillWithFilesInTx(ctx context.Context, qtx *db.Queries, input skillC
 		Content:     sanitizeNullBytes(input.Content),
 		Config:      config,
 		CreatedBy:   input.CreatorID,
+		Visibility:  visibility,
+		VisibleTo:   visibleTo,
 
 		IsSystemSkill: input.IsSystemSkill,
 	})

@@ -51,7 +51,7 @@ it("renders pending source-thread context and submits using the source question,
   fireEvent.click(screen.getByRole("button", { name: "Submit" }));
   await waitFor(() => expect(createComment).toHaveBeenCalledWith("source",
     `!sop-remote review {"args":["approve"],"que_comment_id":"${questionId}"}`,
-    undefined, questionId, undefined, undefined, undefined));
+    undefined, questionId, undefined, undefined, undefined, expect.any(String)));
 });
 
 it("mirrors source updates and uses the same questionnaire renderer for delivered answers", async () => {

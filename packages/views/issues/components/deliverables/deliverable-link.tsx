@@ -8,6 +8,7 @@ import {
   type DeliverableFile,
 } from "@multica/core/attachments/deliverables";
 import { issueAttachmentsOptions, issueTimelineOptions } from "@multica/core/issues/queries";
+import { defaultQueryRetry } from "@multica/core/query-client";
 import { useWorkspacePaths, type IssueRouteRef } from "@multica/core/paths";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { useNavigation } from "../../../navigation";
@@ -78,8 +79,8 @@ export function useFreshDeliverableRead(
     const timeline = issueTimelineOptions(issueId);
     const attachments = issueAttachmentsOptions(issueId);
     Promise.all([
-      qc.fetchQuery({ ...timeline, staleTime: 0, retry: 1 }),
-      qc.fetchQuery({ ...attachments, staleTime: 0, retry: 1 }),
+      qc.fetchQuery({ ...timeline, staleTime: 0, retry: defaultQueryRetry }),
+      qc.fetchQuery({ ...attachments, staleTime: 0, retry: defaultQueryRetry }),
     ]).then(
       () => {
         if (cancelled) return;

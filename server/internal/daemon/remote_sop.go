@@ -25,28 +25,15 @@ func (d *Daemon) executeRemoteSOP(ctx context.Context, task Task) (TaskResult, e
 		diagnostic = err.Error()
 	}
 	result := TaskMessageData{Seq: 2, CallID: task.TriggerCommentID, Type: "tool_result", Tool: "remote-sop", Output: output, Content: diagnostic, Input: map[string]any{"exit_code": code}, CreatedAt: time.Now().UTC()}
-	if err != nil {
-		d.reportRemoteSOPError(ctx, task, output, err)
-	}
 
-	if err := d.client.ReportTaskMessages(ctx, task.ID, []TaskMessageData{{Seq: 1, CallID: task.TriggerCommentID, Type: "tool_use", Tool: "remote-sop", Content: task.TriggerCommentContent, CreatedAt: time.Now().UTC()}, result}); err != nil {
+	if _, err := d.client.ReportTaskMessages(ctx, task.ID, []TaskMessageData{{Seq: 1, CallID: task.TriggerCommentID, Type: "tool_use", Tool: "remote-sop", Content: task.TriggerCommentContent, CreatedAt: time.Now().UTC()}, result}, 0); err != nil {
 		d.logger.Error("remote SOP result failed", "task_id", task.ID, "error", err)
 	}
-	return TaskResult{Status: "completed"}, err
-}
-
-func (d *Daemon) reportRemoteSOPError(ctx context.Context, task Task, output string, err error) {
-	token, tokenErr := taskScopedAuthToken(task)
-	if tokenErr != nil {
-		return
+	// The terminal failure callback posts one redacted reply to the command.
+	if err != nil {
+		return TaskResult{}, fmt.Errorf("SoP command failed: %w\n%s", err, strings.TrimSpace(output))
 	}
-	client := cli.NewAPIClient(d.cfg.ServerBaseURL, task.WorkspaceID, token)
-	if postErr := client.PostJSON(ctx, "/api/issues/"+url.PathEscape(task.IssueID)+"/comments", map[string]string{
-		"parent_id": task.TriggerCommentID,
-		"content":   "/note SoP command failed:\n" + output + "\n" + err.Error(),
-	}, nil); postErr != nil {
-		d.logger.Error("remote SOP exception comment failed", "task_id", task.ID, "error", postErr)
-	}
+	return TaskResult{Status: "completed"}, nil
 }
 
 type remoteSOPCommand struct {
@@ -102,9 +89,6 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 		return "", 1, err
 	}
 	defer os.RemoveAll(configDir)
-	if err := d.ensureTaskSkillBundles(ctx, &task); err != nil {
-		return "", 1, err
-	}
 	skillsDir := filepath.Join(configDir, "skills")
 	if task.Agent != nil && len(task.Agent.Skills) > 0 {
 		if err := execenv.WriteTaskSkills(skillsDir, convertSkillsForEnv(task.Agent.Skills)); err != nil {

@@ -32,13 +32,13 @@ assert os.environ['MULTICA_COMMENT_ID'] == 'answer'
 assert os.environ['MULTICA_WORKSPACE_ID'] == 'workspace'
 assert os.environ['MULTICA_TOKEN'] == 'mat_scoped'
 assert os.environ['MULTICA_TASK_ID'] == 'task'
-assert os.path.isfile(os.path.join(os.environ['MULTICA_SOP_SKILL_ROOTS'], 'inspect', 'controller.py'))
+assert os.path.isfile(os.path.join(os.environ['MULTICA_SOP_SKILL_ROOTS'], 'inspect', 'rules.md'))
 print(os.getcwd())
 print('stderr text', file=sys.stderr)
 sys.exit(7 if os.environ['FIXTURE_TERMINAL'] == 'fail' else 0)
 `))
 			cwd := t.TempDir()
-			task := Task{ID: "task", AgentID: "assignee", RuntimeID: "runtime", IssueID: "issue", WorkspaceID: "workspace", PriorWorkDir: t.TempDir(), AuthToken: "mat_scoped", Agent: &AgentData{ID: "assignee", Skills: []SkillData{{Name: "inspect", Content: "# Inspect", Files: []SkillFileData{{Path: "controller.py", Content: "fixture"}}}}},
+			task := Task{ID: "task", AgentID: "assignee", RuntimeID: "runtime", IssueID: "issue", WorkspaceID: "workspace", PriorWorkDir: t.TempDir(), AuthToken: "mat_scoped", Agent: &AgentData{ID: "assignee", SkillRefs: []SkillRefData{skillRefFromBundle(makeResolvableSkillBundle("inspect"))}},
 				Kind: "remote_sop", TriggerCommentID: "answer", TriggerThreadID: "thread-root", TriggerCommentContent: `!sop-remote inspect {"args":["--help","two words","","$(literal)"]}`}
 			var calls []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -46,15 +46,20 @@ sys.exit(7 if os.environ['FIXTURE_TERMINAL'] == 'fail' else 0)
 				switch r.URL.Path {
 				case "/api/daemon/runtimes/runtime/tasks/claim":
 					_ = json.NewEncoder(w).Encode(map[string]any{"task": task})
+				case "/api/daemon/runtimes/runtime/tasks/task/skill-bundles/resolve":
+					_ = json.NewEncoder(w).Encode(map[string]any{"bundles": []SkillData{makeResolvableSkillBundle("inspect")}})
+					return
 				case "/api/issues/issue":
 					state, _ := json.Marshal(map[string]string{"workdir": cwd})
 					_ = json.NewEncoder(w).Encode(map[string]any{"metadata": map[string]any{"sop.inspect": string(state), "count": 7, "approved": true}})
 					return
-				case "/api/issues/issue/comments":
-					var body map[string]string
+				case "/api/daemon/tasks/task/fail":
+					var body struct {
+						Error string `json:"error"`
+					}
 					_ = json.NewDecoder(r.Body).Decode(&body)
-					if terminal != "fail" || body["parent_id"] != task.TriggerCommentID || !strings.HasPrefix(body["content"], "/note SoP command failed:") || r.Header.Get("Authorization") != "Bearer mat_scoped" {
-						t.Errorf("exception comment=%v", body)
+					if terminal != "fail" || !strings.Contains(body.Error, "stderr text") {
+						t.Errorf("expected one terminal diagnostic, got %q", body.Error)
 					}
 				case "/api/daemon/tasks/task/messages":
 					var batch struct {
@@ -69,14 +74,14 @@ sys.exit(7 if os.environ['FIXTURE_TERMINAL'] == 'fail' else 0)
 						r.Header.Get("Authorization") != "Bearer pat_owner" || r.Header.Get("X-Workspace-ID") != "workspace" {
 						t.Error("answer must be consumed only after successful completion")
 					}
-				case "/api/daemon/tasks/task/start", "/api/daemon/tasks/task/progress", "/api/daemon/tasks/task/" + terminal, "/api/daemon/tasks/task/status":
+				case "/api/daemon/tasks/task/start", "/api/daemon/tasks/task/progress", "/api/daemon/tasks/task/complete", "/api/daemon/tasks/task/status":
 				default:
 					t.Errorf("unexpected API (poll or model): %s", r.URL.Path)
 				}
 				_, _ = w.Write([]byte(`{"status":"running"}`))
 			}))
 			defer server.Close()
-			d := &Daemon{client: NewClient(server.URL), logger: slog.New(slog.NewTextHandler(io.Discard, nil)), activeEnvRoots: map[string]int{}, runtimeIndex: map[string]Runtime{"runtime": {Provider: "no-model"}}, cfg: Config{ServerBaseURL: server.URL, WorkspacesRoot: t.TempDir()}}
+			d := &Daemon{skillCache: NewSkillBundleCache(t.TempDir()), client: NewClient(server.URL), logger: slog.New(slog.NewTextHandler(io.Discard, nil)), activeEnvRoots: map[string]int{}, runtimeIndex: map[string]Runtime{"runtime": {Provider: "no-model"}}, cfg: Config{ServerBaseURL: server.URL, WorkspacesRoot: t.TempDir()}}
 			d.client.SetToken("pat_owner")
 			d.runner = taskRunnerFunc(d.runTask)
 			d.handleHeartbeatActions(t.Context(), "runtime", &HeartbeatResponse{})
@@ -89,7 +94,7 @@ sys.exit(7 if os.environ['FIXTURE_TERMINAL'] == 'fail' else 0)
 			if terminal == "complete" {
 				last = "/api/comments/answer/keep-replies"
 			}
-			if calls[0] != "/api/daemon/runtimes/runtime/tasks/claim" || calls[1] != "/api/daemon/tasks/task/start" || calls[len(calls)-1] != last {
+			if calls[0] != "/api/daemon/runtimes/runtime/tasks/claim" || calls[1] != "/api/daemon/runtimes/runtime/tasks/task/skill-bundles/resolve" || calls[2] != "/api/daemon/tasks/task/start" || calls[len(calls)-1] != last {
 				t.Fatalf("ordinary task lifecycle: %v", calls)
 			}
 		})
