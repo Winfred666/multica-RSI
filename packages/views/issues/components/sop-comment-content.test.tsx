@@ -5,13 +5,20 @@ import type { TimelineEntry } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { SOPCommentContent, SOPRawToggle } from "./sop-comment-content";
 
-const { preview, createComment, subscribe, reconnect } = vi.hoisted(() => ({
+const { preview, createComment, subscribe, reconnect, getAttachment, getAttachmentTextContent } = vi.hoisted(() => ({
   preview: vi.fn(), createComment: vi.fn(), subscribe: vi.fn(), reconnect: vi.fn(),
+  getAttachment: vi.fn(), getAttachmentTextContent: vi.fn(),
 }));
-vi.mock("@multica/core/api", () => ({ api: { getCommentSubIssuePreview: preview, createComment } }));
+vi.mock("@multica/core/api", () => ({ api: { getCommentSubIssuePreview: preview, createComment,
+  getAttachment, getAttachmentTextContent, getBaseUrl: () => "" } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "workspace" }));
 vi.mock("@multica/core/realtime", () => ({ useWSEvent: subscribe, useWSReconnect: reconnect }));
-vi.mock("../../editor", () => ({ ReadonlyContent: ({ content }: { content: string }) => <div>{content}</div> }));
+vi.mock("../../navigation", () => ({ useNavigation: () => ({}) }));
+vi.mock("../../editor", async () => ({
+  ...await import("../../editor/attachment"),
+  ...await import("../../editor/preview-sequence-context"),
+  ReadonlyContent: ({ content }: { content: string }) => <div>{content}</div>,
+}));
 
 const questionId = "11111111-1111-4111-8111-111111111111";
 const href = `/acme/issues/source#comment-${questionId}`;
@@ -27,8 +34,9 @@ const sourceComment = (id: string, content: string) => ({
   id, content, parent_id: null, type: "comment", author: { type: "agent", id: "agent", name: "Renderer" },
   created_at: "2026-11-14T10:00:00Z", updated_at: "2026-11-14T10:00:00Z", revision: 1, attachments: [],
 });
-function mount(content: string, raw = false) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function mount(content: string, raw = false, client = new QueryClient({
+  defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+})) {
   return renderWithI18n(<QueryClientProvider client={client}>
     <SOPRawToggle entry={entry(content)} pressed={raw} onClick={() => {}} />
     <SOPCommentContent issueId="recipient" entry={entry(content)} currentUserId="member" raw={raw} />
@@ -71,6 +79,30 @@ it("mirrors source updates and uses the same questionnaire renderer for delivere
   expect(screen.getByRole("radio", { name: "Approve" })).toBeChecked();
   expect(screen.getByRole("radio", { name: "Approve" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+});
+
+it.each(["source", "MAIN"])("refreshes the open review.html card in %s on replacement", async (location) => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const content = `!sop-render review {}\n${JSON.stringify({ ...output, status: "manual_approve", attachment_id: id })}`;
+  preview.mockResolvedValue({ source_issue: { id: "source", title: "Source title" },
+    comment_thread: [sourceComment(questionId, content)] });
+  let revision = 1;
+  getAttachment.mockImplementation(async () => ({ id, filename: "review.html", content_type: "text/html",
+    artifact_revision: revision, size_bytes: 30, workspace_id: "workspace",
+    url: "/file", markdown_url: "/file", download_url: `/api/attachments/${id}/download` }));
+  getAttachmentTextContent.mockImplementation(async () => ({
+    text: `<p>review-${revision}</p>`, originalContentType: "text/html",
+  }));
+  const client = new QueryClient();
+  mount(location === "MAIN" ? prose : content, false, client);
+  fireEvent.click(await screen.findByRole("button", { name: "review.html" }));
+  const body = () => document.querySelector("iframe")?.getAttribute("srcdoc");
+  await waitFor(() => expect(body()).toContain("review-1"));
+  revision++;
+  await client.invalidateQueries({ queryKey: ["attachment-preview-page", id] });
+  await waitFor(() => expect(body()).toContain("review-2"));
+  expect(body()).not.toContain("review-1");
+  expect(getAttachment).toHaveBeenLastCalledWith(id);
 });
 
 it("keeps the pending forward available as raw content without loading its mirror", () => {

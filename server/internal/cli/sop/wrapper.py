@@ -280,7 +280,10 @@ def state_owner(workflow, phase, context):
     owner = workflow.states[phase].owner
     owner = owner(context) if callable(owner) else owner
     if owner and 'issue_id' in owner:
-        return {key: owner[key] for key in ('issue_id', 'thread', 'id', 'content')}
+        addressed = {key: owner[key] for key in ('issue_id', 'thread', 'id', 'content')}
+        if owner.get('attachment_id'):
+            addressed['attachment_id'] = owner['attachment_id']
+        return addressed
     return {key: owner[key] for key in ('id', 'name')} if owner else None
 
 
@@ -777,6 +780,10 @@ def render_addressed_state(context, rendered, *, refresh=False):
             # needs to precede its marker for native comment routing.
             rendered['instruction'] = prefix + '\n\n' + rendered['instruction']
             prefix = ''
+        # A replaceable artifact stays issue-owned. Bind its ID to the question
+        # so forwards and answered copies follow the same revisions.
+        if owner.get('attachment_id'):
+            rendered['attachment_id'] = owner['attachment_id']
         header = (prefix + ' !sop-render ' + context['skill'] + ' ' + json.dumps(destination)).lstrip()
         content = header + '\n' + json.dumps(rendered, allow_nan=False)
         if publication.get('que_comment_id'):

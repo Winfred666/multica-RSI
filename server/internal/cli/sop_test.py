@@ -157,7 +157,8 @@ workflow = Workflow(
         spec = importlib.util.spec_from_file_location('protocol_wrapper', self.engine / 'wrapper.py')
         wrapper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(wrapper)
-        owner = {'issue_id': 'source', 'thread': 'parent', 'id': '', 'content': '/note Check the budget.'}
+        owner = {'issue_id': 'source', 'thread': 'parent', 'id': '', 'content': '/note Check the budget.',
+                 'attachment_id': 'budget'}
         context = {'issue_id': 'source', 'issue_identifier': 'LAB-12', 'workspace_id': 'lab',
                    'native_issue_id': 'source', 'native_comment_id': 'parent',
                    'state': {'status': 'review', 'owner': owner}, 'skill': 'review'}
@@ -167,9 +168,11 @@ workflow = Workflow(
             header, body = post.call_args.args[1].split('\n', 1)
             self.assertTrue(header.startswith('!sop-render review '))
             self.assertEqual(json.loads(body)['instruction'], 'Check the budget.\n\nChoose.')
+            self.assertEqual(json.loads(body)['attachment_id'], 'budget')
             owner['issue_id'] = 'destination'
             context['state'].pop('questionnaire')
             wrapper.render_addressed_state(context, {'instruction': 'Choose.'})
+            self.assertEqual(json.loads(post.call_args_list[-2].args[1].split('\n', 1)[1])['attachment_id'], 'budget')
             post.assert_called_with('destination', '/note Check the budget.\n\n[Question](/lab/issues/LAB-12#comment-question)', 'parent')
 
     def test_package_configuration(self):

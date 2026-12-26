@@ -6,6 +6,7 @@ import type { TimelineEntry } from "../types";
 const SOPOutputSchema = z.object({
   status: z.string().nullable().default(null),
   instruction: z.string(),
+  attachment_id: z.string().uuid().optional().catch(undefined),
   args: z.array(z.string()).optional(),
   error: z.object({ message: z.string() }).optional(),
   next_step: z.array(z.object({ instruction: z.string(), command: z.string() })).default([]),

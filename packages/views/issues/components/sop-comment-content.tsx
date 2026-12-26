@@ -3,6 +3,7 @@ import { CommentBodyContent } from "./agent-question-card";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { api } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { sourceContextPreviewOptions } from "@multica/core/issues/queries";
 import { useWSEvent, useWSReconnect } from "@multica/core/realtime";
@@ -14,7 +15,7 @@ import { Code } from "@multica/ui/icons";
 import { DeferredTooltip } from "../../common/deferred-tooltip";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Input } from "@multica/ui/components/ui/input";
-import { ReadonlyContent } from "../../editor";
+import { Attachment, collectPreviewSequence, PreviewSequenceProvider, ReadonlyContent } from "../../editor";
 import { useT } from "../../i18n";
 import { SourceContextCommentList } from "./source-context-comment-list";
 
@@ -125,6 +126,21 @@ function SOPSourceThread({ entry, link, currentUserId }: {
   </div>;
 }
 
+function SOPAttachment({ id }: { id: string }) {
+  const { t } = useT("issues");
+  const query = useQuery({
+    queryKey: ["attachment-preview-page", id],
+    queryFn: () => api.getAttachment(id),
+    retry: false,
+  });
+  if (query.isPending) return <p role="status">{t(($) => $.sop.loading_context)}</p>;
+  if (query.isError || query.data.id !== id) return <p role="alert">{t(($) => $.sop.context_unavailable)}</p>;
+  const file = query.data;
+  return <PreviewSequenceProvider items={collectPreviewSequence([{ attachments: [file] }])}>
+    <Attachment layout="card" attachment={{ kind: "record", attachment: file }} />
+  </PreviewSequenceProvider>;
+}
+
 function SOPContent({ issueId, entry, question, currentUserId, raw }: {
   issueId: string;
   entry: TimelineEntry;
@@ -154,6 +170,7 @@ function SOPContent({ issueId, entry, question, currentUserId, raw }: {
         </Badge>}
       </div>
       <ReadonlyContent content={question.instruction} attachments={entry.attachments} />
+      {question.attachment_id && <SOPAttachment id={question.attachment_id} />}
       {question.error && <p role="alert" className="text-caption text-destructive">{question.error.message}</p>}
       {question.next_step.length > 0 && <form className="space-y-3" aria-busy={submit.isPending} onSubmit={(event) => {
         event.preventDefault();
