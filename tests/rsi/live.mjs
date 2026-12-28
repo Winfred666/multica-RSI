@@ -8,6 +8,8 @@ const root = process.cwd();
 const api = process.env.LOCAL_UPLOAD_BASE_URL;
 const web = process.env.MULTICA_APP_URL;
 const skill = "multica-featssship-develop-review";
+const profile = "rsi-" + process.pid;
+const email = `${profile}@example.com`;
 const read = path => readFileSync(path, "utf8");
 const save = (path, value) => writeFileSync(path, JSON.stringify(value));
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -39,7 +41,7 @@ async function post(path, body, token) {
 }
 
 async function setup() {
-  const auth = { email: "review@example.com", code: "888888" };
+  const auth = { email, code: process.env.MULTICA_DEV_VERIFICATION_CODE };
   await post("/auth/send-code", auth);
   const { token } = await (await post("/auth/verify-code", auth)).json();
   mkdirSync(".multica", { recursive: true });
@@ -62,8 +64,7 @@ async function normal() {
   console.log("Normal run finished with unrelated metadata intact");
 }
 
-const token = await setup();
-const profile = "rsi-" + process.pid;
+const session = await setup();
 mkdirSync(".multica/profiles/" + profile, { recursive: true });
 cpSync(".multica/config.json", ".multica/profiles/" + profile + "/config.json");
 const daemon = spawn("multica", ["--profile", profile, "daemon", "start", "--foreground", "--no-auto-update",
@@ -87,11 +88,11 @@ try {
   assert.equal(preflight.status, 200, (await preflight.text()).slice(-300));
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
   const context = await browser.newContext();
-  await context.addInitScript(value => localStorage.setItem("multica_token", value), token);
-  async function page(item, width) {
+  await context.addInitScript(value => localStorage.setItem("multica_token", value), session);
+  async function page(item, width, hash = "") {
     const p = await context.newPage();
     await p.setViewportSize({ width, height: 920 });
-    const response = await p.goto(web + "/release-test/issues/" + item.identifier, { timeout: 120000 });
+    const response = await p.goto(web + "/release-test/issues/" + item.identifier + hash, { timeout: 120000 });
     assert(response.ok(), "Web returned " + response.status());
     return p;
   }
@@ -166,6 +167,46 @@ try {
   for (const view of linked) await view.close();
   console.log("Cross-issue decline persisted on both issues");
 
+  const worker = create("Submit candidate", fixture.reviewer);
+  const request = comment(worker.id, "/note Candidate request");
+  const proposal = create("Receive candidate", fixture.dev);
+  fixture.worker = worker.id;
+  fixture.source = proposal.id;
+  fixture.destination = { issue_id: worker.id, thread: request.id, id: fixture.reviewer,
+    content: `[@Reviewer](mention://agent/${fixture.reviewer}) Submit the candidate` };
+  save("fixture.json", fixture);
+  comment(proposal.id, `[@Developer](mention://agent/${fixture.dev}) Open gate`);
+  await wait(() => runs(proposal.id).some(task => task.kind === "remote_sop" && task.status === "completed"));
+  const [task] = runs(worker.id);
+  assert.equal(task.status, "running");
+  writeFileSync("remote-completed", "");
+  await wait(() => runs(worker.id).some(run => run.status === "completed"));
+  const attemptsForWorker = runs(worker.id);
+  assert.equal(attemptsForWorker.length, 1);
+  const [completed] = attemptsForWorker;
+  assert.equal(completed.id, task.id);
+  assert.deepEqual(completed.usage, [{ provider: "claude", model: "claude-sonnet-4-6",
+    input_tokens: 100_000, output_tokens: 10_000, cache_read_tokens: 0, cache_write_tokens: 0 }]);
+  const submission = JSON.parse(read("submission.json"));
+  assert.equal(submission.source_task_id, task.id);
+  const question = comments(proposal.id).find(c => c.id === submission.parent_id);
+  assert.deepEqual(JSON.parse(question.content.split("\n")[1]).args, ["candidate_ready", "--issue", proposal.id]);
+  const delivered = comments(worker.id);
+  const forward = delivered.find(c => c.id === task.trigger_comment_id);
+  assert.equal(forward.revision, 1);
+  assert.equal(forward.content, fixture.destination.content +
+    `\n\n[Question](/release-test/issues/${proposal.identifier}#comment-${question.id})`);
+  assert.deepEqual(delivered.filter(c => c.parent_id === request.id && c.id !== forward.id)
+    .map(c => c.content), [question.content]);
+  assert.deepEqual(delivered.filter(c => c.source_task_id === task.id).map(c => [c.parent_id, c.content]),
+    [[forward.id, "Candidate submitted"]]);
+  const workerPage = await page(worker, 1380, "#comment-" + forward.id);
+  await expect(workerPage.locator("[data-sop-source-window]").getByText("Answered", { exact: true })).toBeVisible();
+  await expect(workerPage.getByTestId("execution-log-spend")).toHaveText("$0.45");
+  await expect(workerPage.getByText("Retry run", { exact: true })).toHaveCount(0);
+  await workerPage.close();
+  console.log("Forwarded candidate completed once with its reply and usage after remote cleanup");
+
   const thread = create("Thread ordering", fixture.dev);
   const initial = comment(thread.id, "[@Developer](mention://agent/" + fixture.dev + ") First thread");
   const replies = () => comments(thread.id).filter(c => c.parent_id === initial.id);
@@ -190,7 +231,6 @@ try {
   for (const view of timeline) await view.close();
   console.log("Single direct reply and live thread ordering survived reload");
 
-  // Only this local bare origin receives the installed workflow's pushes.
   const outer = create("Manual integration");
   const parent = comment(outer.id, "Review the demo change");
   const feature = create("Demo feature", fixture.dev);
@@ -204,7 +244,7 @@ try {
   run("git", "init", "-q", "-b", "main", "repo");
   run("git", "init", "-q", "-b", "main", "--bare", origin);
   git("repo", "config", "user.name", "Fixture");
-  git("repo", "config", "user.email", "fixture@example.org");
+  git("repo", "config", "user.email", email);
   git("repo", "remote", "add", "origin", origin);
   writeFileSync("repo/demo", "base\n");
   writeFileSync("repo/.gitignore", ".agents/\n");

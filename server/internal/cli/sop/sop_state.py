@@ -174,15 +174,11 @@ def clean_questionnaire(context):
     publication = context['state'].get('questionnaire', {})
     if publication.get('que_comment_id') and 'args' in publication:
         content = update_questionnaire(context, publication)
-        if publication.get('forwarded_comment_id'):
+        if publication.get('forwarded_comment_id') and not publication.get('answered_comment_id'):
             destination = json.loads(content.removeprefix('/note').lstrip().split('\n', 1)[0].split(' ', 2)[2])
-            forward = read_comment(destination['issue_id'], publication['forwarded_comment_id'])
-            if not publication.get('answered_comment_id'):
-                context['external_write_attempted'] = True
-                publication['answered_comment_id'] = comment(destination['issue_id'], content,
-                                                             destination['thread'])['id']
-                save_state(context, context['state'])
-            update_comment(context, forward, forward['content'].replace('\n\n[Question](', '\n\nAnswered: [Question](', 1))
+            context['external_write_attempted'] = True
+            publication['answered_comment_id'] = comment(destination['issue_id'], content, destination['thread'])['id']
+            save_state(context, context['state'])
     context['state'].pop('questionnaire', None)
 
 

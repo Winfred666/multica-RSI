@@ -1,4 +1,4 @@
-"""Two human decisions with an observable action for each accepted answer."""
+"""Review decisions with an observable action for each accepted answer."""
 import json
 from pathlib import Path
 from sop import FINISHED, Option, Parameter, State, Workflow
@@ -21,12 +21,14 @@ def record(args, context):
 workflow = Workflow(
     State('ready', 'Submit the proposal.', initial=True),
     Option('submit', 'Request review'),
-    State('decision', 'Choose approval or decline.', owner=owner),
+    State('decision', 'Choose a response.', owner=owner),
+    Option('candidate_ready', 'Candidate ready', record),
     Option('approve', 'Approve', record, params=(Parameter('--reason', 'Reason'),)),
     Option('decline', 'Decline', record),
     State('confirm', 'Confirm the release.', owner=owner),
     Option('publish', 'Publish', record),
     edges=(('ready', 'submit'), ('submit', 'decision'), ('decision', 'approve'),
            ('approve', 'confirm'), ('decision', 'decline'), ('decline', FINISHED),
+           ('decision', 'candidate_ready'), ('candidate_ready', FINISHED),
            ('confirm', 'publish'), ('publish', FINISHED)),
 )
