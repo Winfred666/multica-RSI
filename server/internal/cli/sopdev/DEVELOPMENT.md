@@ -1,99 +1,62 @@
 # Create a symbolic SoP
 
-The CLI supplies the Python 3 engine. A skill owns `SKILL.md` and a
-`controller.py` exporting a `Workflow`; do not copy the engine into the skill.
+`State.delivery` routes the question. `State.view` supplies the card text
+and optional attachment. `Option.owner` decides who can take each action.
 
-## Start from an example
-
-```sh
-multica sop dev init .agents/skills/my-sop --minimal
-# Or, in an empty directory:
-multica sop dev init .agents/skills/my-sop --feature-rich
-multica sop dev validate .agents/skills/my-sop
-multica sop run my-sop --issue "$ISSUE_ID"
-```
-
-`init` copies one canonical controller from `server/internal/cli/sopdev/`, plus
-`SKILL.md` and this guide. `multica sop docs` also prints the guide.
-
-- `minimal.py`: `ready → finish → FINISHED`. One State and one action.
-- `feature-rich.py`: `ready → submit → review → accept → FINISHED`.
-  Submit saves a review request, hands ownership to a named peer, and tells the
-  caller what to reply. The caller posts that reply and ends the turn.
-
-For the feature-rich example, choose a real peer in your workspace:
+## Start with the review gallery
 
 ```sh
-multica sop run my-sop submit --reviewer-id "$REVIEWER_ID" --reviewer-name "$REVIEWER_NAME" --summary "Review the change."
+multica sop dev init .agents/skills/review --feature-rich
+multica sop dev validate .agents/skills/review
 ```
 
-The named reviewer runs `multica sop run my-sop` in the same checkout to read
-its request, then chooses `accept`. Selecting yourself as reviewer keeps normal
-State guidance instead of handing off.
+The CLI supplies the Python 3 engine. Each skill gets `SKILL.md`,
+`controller.py` and this guide (`multica sop docs`). Use `--minimal` for a
+plain workflow with one state and one action.
 
-## Build the controller
+Start or resume with `multica sop run review`. Outside a task, pass
+`--issue <id>` on each call. Use `--help` to recall the current guidance.
 
-- Declare each `State`, `Option` action and `Branch` once. Connect their names
-  with `edges=((source, destination), ...)`, never labelled triples or targets
-  inside Options. Outgoing State edges are the caller's choices.
-- Mark one State `initial=True`. States pause for input; actions run
-  `(args, context)` callbacks. `Parameter` declares an action's required inputs.
-- Every automatic path must reach a State or `FINISHED`; action-only cycles and
-  dead ends are invalid. State retry loops are allowed.
-- Keep a simple transition direct. Use a Branch or action chain only when
-  routing needs it; return `{'phase': 'destination'}` to select a declared edge.
-- Save procedure data in `context['state']`. A State's `view(context)` returns
-  its live `instruction`; its `owner` names the human/agent who acts next.
-- `FINISHED` or `State(..., final=True)` completes the procedure and clears its
-  issue metadata. `--help` recalls guidance and refreshes the current questionnaire
-  without executing actions.
+In `controller.py`, export `workflow = Workflow(...)`. Mark one state
+`initial=True` and connect nodes with `(source, destination)` pairs in
+`edges`. A state pauses for a choice. Each action path must reach a state
+or `FINISHED`.
 
-## Declare preview text beside the node
+## Share one decision
 
-Literal descriptions/prompts need no extra field. Dynamic State text needs a
-literal `preview`; an action's reply preview is optional:
+`submit` saves the agent ID from `--reviewer-id`. Only that agent can run
+`recommend`, which opens the question and returns `this_round_reply_guidance`
+asking the caller to wait.
 
 ```python
-State('review', 'Review the request.', view=review, preview='Review: {summary}.')
-Option('submit', 'Request peer review', submit,
-       this_round_reply_guidance_preview='Reply to {reviewer_name}, then end this turn.')
+State('decision', 'Approve or request rework.', delivery='member',
+      view=decision, preview='{summary}'),
+Option('approve', 'Approve', owner='member'),
+Option('rework', 'Request rework', owner=('member', reviewer)),
 ```
 
-Placeholders stay literal. Previews never run functions. Static previews cover all
-declared nodes; actual text covers only the current State and actions executed
-in this invocation. Reply guidance belongs to the action, not State `next_step`.
+### Where the question appears
 
-## Hand off with a reply, not status feedback
+`delivery='member'` means “post in the source issue.” It grants no permissions.
+The engine uses the triggering comment or `--thread <comment-id>` for the
+source thread. To forward a link to the same question, set
+`delivery={'issue_id': target_issue, 'thread': target_comment}` using the
+destination UUIDs. Omit `delivery` to return choices directly to the caller.
 
-Return `{'this_round_reply_guidance': '...'}` to tell the caller what to reply to
-a named peer/external recipient, or explicitly to stay silent. The invocation
-omits `next_step`, but the transition and destination checks still complete.
-Do not use this field for ordinary same-agent progress; keep normal State guidance.
+### What the card shows
 
-For an addressed outer State, its `owner` declares `issue_id`, `thread`, agent
-`id` and native comment `content`. Fill `id` and mention the agent in `content`
-only for automatic agent `sop-remote` replies; human gates use blank `id` and
-mention-free `content`. The engine publishes in `--thread` or the invoking comment
-thread, never a new root. It handles forwarding and retries, merges accepted
-answer `args` into the existing question, and clears pending metadata IDs without
-deleting the question or its forward. On answer, a cross-issue forward becomes a
-compact source link and a separate static answered card is posted in the same
-target thread. Forward links are relative and do not require `app_url`. Help
-refreshes the existing pending card.
-Return explicit silence guidance from the final entering action. Controllers
-must not publish questionnaires, manage their comments or choose for recipients.
+`decision(context)` returns the summary as `instruction` and an optional
+`attachment_id`. The engine adds the available options. The diagram uses
+the literal `preview` without calling the view.
 
-Outside a task, pass `--issue <id>` on each call. Within a task, the current
-issue is the default. Use `--thread <comment-id>` to select a question thread.
+### Who can act
 
-Open `<sop>-state.html` in the issue’s Deliverables to see the current state,
-owner and next step. The engine uses `attachment upload --issue <id> --replace`
-with an artifact key to publish on first entry,
-transitions, completion and the first resume in each task, even in the same
-phase. Repeating a bare call or `init` in the same task skips rendering and
-uploading when the guidance and owner are unchanged. The link stays valid
-across handoffs. Publishing posts no comment and starts no agent run.
+`owner='member'` reserves approval for members. For one agent, use its ID
+or a callback like `reviewer(context)` that returns the ID at run time.
+The tuple on `rework` lets either a member or that agent request changes.
+Omit `owner` to allow any caller.
 
-Explicit configuration uploads and approval snapshots keep separate file IDs. Store the
-updated reference when sharing a configuration. Controller reports use ordinary
-comment attachments.
+For direct commands, the engine checks the caller. For remote answers, it
+verifies who replied to the current source question and matches the command
+arguments to that reply. The assigned agent's daemon runs the action on the
+respondent's behalf. An unauthorized choice leaves the question open.
