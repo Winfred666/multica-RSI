@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from sop_artifact_cases import ArtifactCases
 from sop_state_cases import StateCases
@@ -47,7 +47,9 @@ if os.environ.get('SOP_TEST_CLI_FAIL'):
 if args[:2] == ['issue', 'get']:
     print(json.dumps({'id': args[2], 'metadata': store.get(args[2], {}),
                       'attachments': json.loads(os.environ.get('SOP_TEST_ATTACHMENTS', '[]'))}))
-elif args[:2] in (['issue', 'assign'], ['attachment', 'upload']):
+elif args[:2] == ['agent', 'get']:
+    print(json.dumps({'id': args[2], 'name': 'Mara'}))
+elif args[:2] == ['attachment', 'upload']:
     print('{}')
 else:
     action, issue = args[2:4]
@@ -73,6 +75,8 @@ else:
         self.env.pop('MULTICA_TOKEN', None)
         self.env.pop('MULTICA_CLI_PATH', None)
         self.env.pop('MULTICA_COMMENT_ID', None)
+        self.env.pop('MULTICA_TASK_ID', None)
+        self.env.pop('MULTICA_AGENT_ID', None)
 
     def skill_name(self):
         import re
@@ -125,27 +129,62 @@ else:
         self.assertEqual(initial['status'], 'ready')
         self.assertIsInstance(initial['next_step'], list)
         self.assertTrue(all(set(option) == {'instruction', 'command'} for option in initial['next_step']))
-        request = ('submit', '--reviewer-id', 'peer', '--reviewer-name', 'Mara', '--summary', 'Check the change')
+        request = ('submit', '--reviewer-id', 'peer', '--summary', 'Check the change')
         current = self.run_sop(*request)
         self.assertEqual(current['status'], 'review')
         self.assertEqual(set(current), {'status', 'instruction'})
         self.assertIn('[@Mara](mention://agent/peer)', current['instruction'])
         self.assertIn('Please review: Check the change.', current['instruction'])
         self.assertIn('end this turn; do not choose for the reviewer', current['instruction'])
+        saved = self.metadata.read_bytes()
+        denied = self.run_sop('recommend', valid=False)
+        self.assertEqual(denied['error']['code'], 'unauthorized')
+        self.assertEqual(self.metadata.read_bytes(), saved)
         self.env['MULTICA_AGENT_ID'] = 'peer'
         resumed = self.run_sop('--help')
         self.assertIn('Review: Check the change.', resumed['instruction'])
-        self.assertTrue(resumed['next_step'][0]['command'].endswith(' accept'))
-        completed = self.run_sop('accept')
-        self.assertEqual(completed['status'], 'FINISHED')
-        self.assertNotIn('data', completed)
-        self.assertFalse(self.state())
+        self.assertTrue(resumed['next_step'][0]['command'].endswith(' recommend'))
+        self.env['MULTICA_ISSUE_ID'] = 'second'
         self.run_sop()
         continued = self.run_sop(*request)
         self.assertIn('Review: Check the change.', continued['instruction'])
-        self.assertTrue(continued['next_step'][0]['command'].endswith(' accept'))
-        self.run_sop('accept')
-        self.assertFalse(self.state())
+        self.assertTrue(continued['next_step'][0]['command'].endswith(' recommend'))
+
+    def test_guard_applies_to_factory_and_chained_actions(self):
+        from argparse import Namespace
+        from sop import Branch, FINISHED, Option, State, Workflow
+        from sop_protocol import SOPError
+
+        write = Mock(return_value={})
+        workflow = Workflow(
+            State('ready', 'Ready', initial=True, options=lambda context: (Option('approve', action=write), 'route')),
+            Branch('route', 'Route', select=lambda args, context: 'approve'),
+            Option('approve', action=write, owner='member'),
+            edges=(('ready', 'approve'), ('ready', 'route'), ('route', 'approve'), ('approve', FINISHED)))
+        for event in ('approve', 'route'):
+            with self.assertRaisesRegex(SOPError, 'cannot choose approve'):
+                workflow.step(Namespace(event=event, extra=[]),
+                              {'respondent': ('agent', 'other'), 'error': SOPError}, 'ready')
+        write.assert_not_called()
+
+    def test_explicit_handoff_requires_one_common_agent(self):
+        from sop import Option, State, Workflow, FINISHED
+        import wrapper
+
+        peer = 'peer'
+        choice = Option('review', owner=lambda context: peer)
+        other = Option('revise', owner=peer)
+        workflow = Workflow(State('ready', 'Ready', initial=True), choice, other, handoff=Mock(),
+                            edges=(('ready', 'review'), ('ready', 'revise'), ('review', FINISHED), ('revise', FINISHED)))
+        context = {'agent_id': 'author'}
+        workflow.guidance(workflow.states['ready'], context)
+        wrapper.handoff(workflow, None, context)
+        workflow.handoff.assert_called_once_with(None, context, peer)
+        for owner in ('member', ('member', peer), 'other', None):
+            other.owner = owner
+            workflow.guidance(workflow.states['ready'], context)
+            wrapper.handoff(workflow, None, context)
+        workflow.handoff.assert_called_once()
 
     def test_selected_and_branch_action_inputs_convert_once(self):
         from argparse import Namespace
@@ -222,7 +261,7 @@ workflow = Workflow(
         with self.assertRaisesRegex(ValueError, 'Edges must be .* pairs'):
             Workflow(*nodes[:-1], edges=(('inspect', 'label', 'check'),))
 
-    def test_addressed_entry_validation_requires_guidance_on_final_action(self):
+    def test_questionnaire_entry_validation_requires_guidance_on_final_action(self):
         source = """from pathlib import Path
 from sop import Branch, FINISHED, Option, State, Workflow
 def earlier(args, context):
@@ -233,24 +272,24 @@ def final(args, context):
     return FINAL_RESULT
 workflow = Workflow(
     Option('ask', 'Ask.', earlier),
-    State('ready', 'Prepare.', initial=True, owner={'id': 'host', 'name': 'Host'}),
+    State('ready', 'Prepare.', initial=True),
     Option('last', 'Last action.', final),
     Branch('route', 'Choose.'),
     Option('finish', 'Finish.'),
-    State('addressed', 'Question.', owner={'issue_id': 'destination'}),
+    State('decision', 'Question.', delivery={'issue_id': 'destination', 'thread': 'parent'}),
     edges=(
         ('ready', 'ask'),
         ('ask', 'last'),
         ('last', 'route'),
-        ('route', 'addressed'),
-        ('addressed', 'finish'),
+        ('route', 'decision'),
+        ('decision', 'finish'),
         ('finish', FINISHED),
     ),
 )
 """
         controller = self.package / 'controller.py'
         controller.write_text(source.replace('FINAL_RESULT', '{}'))
-        self.assertIn('Final action into addressed state addressed', self.run_sop('--validate', valid=False)['error'])
+        self.assertIn('Final action into questionnaire state decision', self.run_sop('--validate', valid=False)['error'])
         controller.write_text(source.replace('FINAL_RESULT', "{'this_round_reply_guidance': 'End this turn.'}"))
         self.assertEqual(self.run_sop('--validate'), {'status': 'valid'})
         controller.write_text(source.replace('FINAL_RESULT', '{}').replace("'Last action.', final", "'Last action.'"))

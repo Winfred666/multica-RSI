@@ -16,7 +16,7 @@ import monitor
 from sop_artifacts import ensure_command as ensure_command, publish_artifacts
 from sop_protocol import (PATTERNS, SOPError, agent_decision, arguments, callback, exception_result,
                           finished_instruction, redact, response, validate_result)
-from sop_state import delete_state, multica, read_state, render_addressed_state, save_state, state_key
+from sop_state import delete_state, multica, read_state, render_questionnaire, respondent, save_state, state_key
 
 
 ROOT = None
@@ -59,7 +59,7 @@ def help_output(context):
     if state:
         context['state'] = state
         output = state.get('output', state)
-        render_addressed_state(context, output, refresh=True)
+        render_questionnaire(context, output, refresh=True)
         return json.dumps(redact(agent_decision(output)), allow_nan=False)
     return (ROOT / 'SKILL.md').read_text(encoding='utf-8').split('---', 2)[2].strip()
 
@@ -104,28 +104,27 @@ def recovery_result(receipt, status, context):
             'data': receipt.get('assertion', {}).get('result', {}).get('data')}
 
 
-def state_owner(workflow, phase, context):
-    if phase == workflow.FINISHED:
-        return None
-    owner = workflow.states[phase].owner
-    owner = owner(context) if callable(owner) else owner
-    if owner and 'issue_id' in owner:
-        addressed = {key: owner[key] for key in ('issue_id', 'thread', 'id', 'content')}
-        if owner.get('attachment_id'):
-            addressed['attachment_id'] = owner['attachment_id']
-        return addressed
-    return {key: owner[key] for key in ('id', 'name')} if owner else None
+def handoff(workflow, args, context):
+    """Invoke the explicit hook only if every available choice names the same agent."""
+    choices = {owners for _, owners in context.get('choice_owners', ())}
+    if len(choices) != 1:
+        return
+    owners = choices.pop()
+    if len(owners) == 1 and owners[0] not in ('member', context['agent_id']):
+        workflow.handoff(args, context, owners[0])
 
 
 def transition(args, context, controller):
-    from sop import Completed
+    from sop import Completed, validate_delivery
     workflow = controller.workflow
     phases = set(workflow.states)
     state = read_state(context, phases | {'error', 'blocked', workflow.FINISHED})
-    context['state'] = state
     before = state.get('status')
     context['prior_status'] = before
     phase = before or workflow.initial
+    if args.event != 'init':
+        context['respondent'] = respondent(context, state)
+    context['state'] = state
     if phase not in {'error', 'blocked'} and workflow.is_finished(phase):
         return {'ok': True, 'status': phase, 'finished': True, 'state_changed': False,
                 'next_step': callback(SOP_NAME, finished_instruction(controller))}
@@ -222,22 +221,21 @@ def transition(args, context, controller):
     if alternatives:
         result['next_step']['alternatives'] = [callback(SOP_NAME, choice['instruction'], choice['callback'])
                                                 for choice in alternatives]
-    owner = state_owner(workflow, next_phase, context)
-    context['current_owner'] = owner
-    if result['accepted'] and owner and 'issue_id' not in owner:
-        if workflow.handoff and owner['id'] != context['agent_id'] and not context.get('handoff'):
-            workflow.handoff(args, context, owner)
-        if before is None or owner != state_owner(workflow, phase, context):
-            multica('assign', context['issue_id'], '--to-id', owner['id'], '--no-start')
+    delivery = workflow.nodes[next_phase].delivery
+    if callable(delivery):
+        delivery = delivery(context)
+        validate_delivery(delivery)
+    if workflow.handoff and result['accepted'] and before != next_phase and not delivery and not context.get('handoff'):
+        handoff(workflow, args, context)
     finished = workflow.is_finished(next_phase)
     changed = before != (None if finished else status)
     result.update(ok=invalid is None, status=status, finished=finished,
                   state_changed=changed, error=invalid)
     json.dumps(result, allow_nan=False)
-    if owner and 'issue_id' in owner and not finished:
-        state['owner'] = owner
+    if delivery is not None and not finished:
+        state['delivery'] = delivery
     else:
-        state.pop('owner', None)
+        state.pop('delivery', None)
     if changed:
         state.pop('recovery', None)
     state['status'] = status
@@ -295,7 +293,8 @@ def main(argv=None):
     output = redact(response(result))
     rendered = redact(response(result, reply_guidance=False))
     try:
-        if controller and context.get('state') and not context.get('help'):
+        if (controller and context.get('state') and not context.get('help')
+                and (result.get('error') or {}).get('code') != 'unauthorized'):
             state = context['state']
             state['output'] = rendered
             if not context.get('state_deleted') and not context.get('state_write_failed'):
@@ -304,7 +303,7 @@ def main(argv=None):
                     if result.get('finished'):
                         delete_state(context)
                     else:
-                        render_addressed_state(context, rendered)
+                        render_questionnaire(context, rendered)
     except Exception as error:
         result = exception_result(error, context)
         output = redact(response(result))

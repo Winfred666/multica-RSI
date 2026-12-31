@@ -4,10 +4,28 @@ from pathlib import Path
 from sop import FINISHED, Option, Parameter, State, Workflow
 
 
-def owner(context):
-    return json.loads(Path('fixture.json').read_text()).get('destination') or {
-        'issue_id': context['issue_id'], 'thread': context['native_comment_id'] or '',
-        'id': '', 'content': 'Review the proposal.'}
+def fixture():
+    return json.loads(Path('fixture.json').read_text())
+
+
+def delivery(context):
+    target = fixture().get('destination')
+    if not target:
+        return 'member'
+    return {key: target[key] for key in ('issue_id', 'thread')}
+
+
+def reviewer(context):
+    return fixture()['reviewer']
+
+
+def decision(context):
+    message = fixture().get('destination', {}).get('content', 'Review the proposal.')
+    return {'instruction': message.removeprefix('/note').strip()}
+
+
+def submit(args, context):
+    return {'this_round_reply_guidance': 'Wait for the review.'}
 
 
 def record(args, context):
@@ -20,13 +38,13 @@ def record(args, context):
 
 workflow = Workflow(
     State('ready', 'Submit the proposal.', initial=True),
-    Option('submit', 'Request review'),
-    State('decision', 'Choose a response.', owner=owner),
-    Option('candidate_ready', 'Candidate ready', record),
-    Option('approve', 'Approve', record, params=(Parameter('--reason', 'Reason'),)),
-    Option('decline', 'Decline', record),
-    State('confirm', 'Confirm the release.', owner=owner),
-    Option('publish', 'Publish', record),
+    Option('submit', 'Request review', submit),
+    State('decision', 'Choose a response.', delivery=delivery, view=decision, preview='Review the proposal.'),
+    Option('candidate_ready', 'Candidate ready', record, owner=reviewer),
+    Option('approve', 'Approve', record, owner='member', params=(Parameter('--reason', 'Reason'),)),
+    Option('decline', 'Decline', record, owner=('member', reviewer)),
+    State('confirm', 'Confirm the release.', delivery=delivery),
+    Option('publish', 'Publish', record, owner='member'),
     edges=(('ready', 'submit'), ('submit', 'decision'), ('decision', 'approve'),
            ('approve', 'confirm'), ('decision', 'decline'), ('decline', FINISHED),
            ('decision', 'candidate_ready'), ('candidate_ready', FINISHED),

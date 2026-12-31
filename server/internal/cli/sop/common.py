@@ -1,4 +1,5 @@
 """Issue attachments and comment publication for symbolic SoPs."""
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,14 @@ def run(*words, cwd=None, input=None):
 
 def cli(*words, input=None):
     return json.loads(run(MULTICA, *words, '--output', 'json', input=input))
+
+
+@cache
+def agent_name(agent_id):
+    try:
+        return cli('agent', 'get', agent_id).get('name') or agent_id
+    except ValueError:
+        return agent_id
 
 
 def config_ref(issue, key=CONFIG_KEY):

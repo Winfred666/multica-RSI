@@ -26,22 +26,47 @@ class Parameter:
         return [self.flag, placeholder] if self.flag.startswith('-') else ['--', placeholder]
 
 
+def owner_ids(owner, context=None):
+    if owner is None:
+        return ()
+    if context is not None and callable(owner):
+        owner = owner(context)
+    ids = owner if isinstance(owner, tuple) else (owner,)
+    if context is not None:
+        ids = tuple(actor(context) if callable(actor) else actor for actor in ids)
+    if (not ids or isinstance(owner, tuple) and len(ids) < 2 or
+            any(not (isinstance(actor, str) and actor.strip() or context is None and callable(actor)) for actor in ids)):
+        raise ValueError("Use owner='member', an agent ID, or a tuple of allowed actors")
+    return ids
+
+
 class Option:
-    def __init__(self, name, prompt='', action=None, *, params=(), this_round_reply_guidance_preview=None):
+    def __init__(self, name, prompt='', action=None, *, params=(), owner=None, this_round_reply_guidance_preview=None):
+        owner_ids(owner)
         self.name, self.prompt = name, prompt
-        self.action, self.params = action, tuple(params)
+        self.action, self.params, self.owner = action, tuple(params), owner
         self.this_round_reply_guidance_preview = this_round_reply_guidance_preview
 
     def callback(self):
         return [self.name, *(word for param in self.params for word in param.words())]
 
 
+def validate_delivery(value):
+    if value is None or value == 'member':
+        return
+    if (not isinstance(value, dict) or value.keys() != {'issue_id', 'thread'} or
+            not all(isinstance(item, str) and item.strip() for item in value.values())):
+        raise ValueError("Use delivery='member' or a questionnaire destination with issue_id and thread")
+
+
 class State:
     params = ()
 
     def __init__(self, name, description, *, initial=False, final=False,
-                 options=None, precheck=None, view=None, owner=None, preview=None):
-        self.name, self.description, self.prompt, self.owner = name, description, description, owner
+                 options=None, precheck=None, view=None, delivery=None, preview=None):
+        if not callable(delivery):
+            validate_delivery(delivery)
+        self.name, self.description, self.prompt, self.delivery = name, description, description, delivery
         self.initial, self.final = initial, final
         self.options, self.precheck, self.view = options, precheck, view
         self.preview = preview
@@ -123,15 +148,14 @@ class Workflow:
         def visit(name, path, action=None, require_reply=False):
             node = nodes.get(name)
             if name == FINISHED or isinstance(node, State):
-                if (reply_guidance and require_reply and isinstance(node, State) and
-                        isinstance(node.owner, dict) and 'issue_id' in node.owner):
+                if reply_guidance and require_reply and isinstance(node, State) and node.delivery is not None:
                     tree = ast.parse(textwrap.dedent(inspect.getsource(action))) if action else ast.parse('')
                     returns = (item.value if isinstance(item, ast.Return) else item.body
                                for item in ast.walk(tree) if isinstance(item, (ast.Return, ast.Lambda)))
                     if not any(isinstance(value, ast.Dict) and any(
                             isinstance(key, ast.Constant) and key.value == 'this_round_reply_guidance'
                             for key in value.keys) for value in returns):
-                        raise ValueError('Final action into addressed state ' + name +
+                        raise ValueError('Final action into questionnaire state ' + name +
                                          ' must return this_round_reply_guidance: ' + ' -> '.join(map(str, (*path, name))))
                 return
             if name in path:
@@ -148,7 +172,7 @@ class Workflow:
             checked.add(key)
 
         for state in self.states.values():
-            require_reply = bool(state.owner) and not (isinstance(state.owner, dict) and 'issue_id' in state.owner)
+            require_reply = state.delivery is None
             for destination in adjacency[state.name]:
                 visit(destination, (state.name,), require_reply=require_reply)
         for name, node in nodes.items():
@@ -180,6 +204,9 @@ class Workflow:
         result = dict(result or {})
         view = state.view(context) if state.view else {}
         options = self.choices(state, context)
+        context['choice_owners'] = [(option.name, self.owners(option, context)) for option in options]
+        if view.get('attachment_id'):
+            result['attachment_id'] = view['attachment_id']
         text = result.pop('instruction', None) or view.get('instruction') or state.description
         result.setdefault('data', view.get('data'))
         return {**result, 'phase': state.name, 'instruction': text,
@@ -254,10 +281,29 @@ class Workflow:
                     raise context['error']('invalid_action_input', 'Invalid ' + param.flag + ' for action ' + option.name)
             setattr(args, name, value)
 
+    def owners(self, option, context):
+        if not isinstance(option, Option):
+            return ()
+        owner = option.owner if option.owner is not None else self.options[option.name].owner
+        return owner_ids(owner, context)
+
+    def authorize(self, option, context):
+        owners = self.owners(option, context)
+        if not owners:
+            return
+        kind, identifier = context['respondent']
+        if kind == 'member' and 'member' in owners:
+            return
+        if kind == 'agent' and identifier != 'member' and identifier in owners:
+            return
+        raise context['error']('unauthorized', 'You cannot choose ' + option.name + '.',
+                               'Leave the decision open for an allowed respondent.')
+
     def execute_node(self, node, args, context, depth=0, result=None, *, parsed=False):
         if isinstance(node, State):
             return {**(result or {}), 'phase': node.name}
         if isinstance(node, Option):
+            self.authorize(node, context)
             depth += 1
             if depth > self.max_action_depth:
                 raise context['error']('action_depth_exceeded',

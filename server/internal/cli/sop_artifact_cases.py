@@ -15,20 +15,29 @@ class ArtifactCases:
         with patch.dict(os.environ, self.env, clear=True):
             import common
             import sop_artifacts
+            import sop_state
             import wrapper
 
             wrapper.ROOT, wrapper.STATE_DIR, wrapper.SOP_NAME = self.package, self.state_dir, self.skill_name()
             diagrams = []
 
             def upload(*args):
+                if args == ('agent', 'get', 'peer'):
+                    return {'name': 'A & B'}
                 diagrams.append((args, Path(args[2]).read_text()))
 
-            with patch.object(common, 'cli', side_effect=upload), patch('sys.stdout', new=io.StringIO()):
-                os.environ.update(MULTICA_AGENT_ID='author', MULTICA_AGENT_NAME='Writer', MULTICA_TASK_ID='first')
+            def runs(path):
+                return [{'kind': 'direct', 'id': os.environ['MULTICA_TASK_ID'], 'agent_id': os.environ['MULTICA_AGENT_ID']}]
+
+            with (patch.object(common, 'cli', side_effect=upload), patch('sys.stdout', new=io.StringIO()),
+                  patch.object(sop_state, 'request', side_effect=runs),
+                  patch.object(sop_state, 'comment', return_value={'id': 'question'}),
+                  patch.object(sop_state, 'update_questionnaire')):
+                os.environ.update(MULTICA_AGENT_ID='author', MULTICA_TASK_ID='first', MULTICA_SOP_CALLER_TYPE='agent')
                 self.assertEqual(wrapper.main([]), 0)
-                self.assertEqual(wrapper.main(['submit', '--reviewer-id', 'peer', '--reviewer-name', 'A & B',
-                                               '--summary', 'Review draft']), 0)
-                os.environ.update(MULTICA_AGENT_ID='peer', MULTICA_AGENT_NAME='A & B', MULTICA_TASK_ID='second')
+                self.assertEqual(wrapper.main(['submit', '--reviewer-id', 'peer', '--summary', 'Review draft',
+                                               '--attachment-id', 'draft-id']), 0)
+                os.environ.update(MULTICA_AGENT_ID='peer', MULTICA_TASK_ID='second')
                 self.assertEqual(wrapper.main(['--issue', 'fixture-issue']), 0)
                 key = diagrams[-1][0][-1]
                 os.environ['SOP_TEST_ATTACHMENTS'] = json.dumps([{
@@ -40,12 +49,16 @@ class ArtifactCases:
                 self.assertEqual(wrapper.main(['--help']), 0)
                 os.environ['MULTICA_TASK_ID'] = 'third'
                 self.assertEqual(wrapper.main([]), 0)
-                self.assertEqual(wrapper.main(['accept']), 0)
-        self.assertEqual(len(diagrams), 5)
+                self.assertEqual(wrapper.main(['recommend', '--thread', 'root']), 0)
+                os.environ['MULTICA_SOP_CALLER_TYPE'] = 'member'
+                os.environ.pop('MULTICA_AGENT_ID')
+                os.environ.pop('MULTICA_TASK_ID')
+                self.assertEqual(wrapper.main(['approve']), 0)
+        self.assertEqual(len(diagrams), 6)
         self.assertFalse(list(self.root.rglob('*.html')))
-        for (args, html), status, owner, step in zip(diagrams,
-                ['ready', 'review', 'review', 'review', 'FINISHED'], ['Writer', 'A &amp; B', 'A &amp; B', 'A &amp; B', 'None'],
-                ['submit', 'accept', 'accept', 'accept', '<strong>Next step</strong> None']):
+        for (args, html), status, step in zip(diagrams,
+                ['ready', 'review', 'review', 'review', 'decision', 'FINISHED'],
+                ['submit', 'recommend', 'recommend', 'recommend', 'approve', '<strong>Next step</strong> None']):
             self.assertEqual(args[:2], ('attachment', 'upload'))
             self.assertEqual(Path(args[2]).name, 'fixture-sop-state.html')
             self.assertFalse(Path(args[2]).exists())
@@ -53,10 +66,18 @@ class ArtifactCases:
             self.assertTrue(args[-1])
             visible = html.split('<svg', 1)[0]
             self.assertIn('<strong>State</strong> ' + status, visible)
-            self.assertIn('<strong>Owner</strong> ' + owner, visible)
+            self.assertIn('<strong>Delivery</strong> ' + ('member' if status == 'decision' else 'None'), visible)
+            self.assertNotIn('<strong>Owner</strong>', visible)
+            self.assertIn('Delivery: member', html)
+            if status == 'decision':
+                self.assertIn('Owner: member or A &amp; B', html)
+                self.assertIn('draft-id', html)
+            else:
+                self.assertIn('Owner: member or reviewer (dynamic)', html)
             self.assertIn(step, visible)
             if status == 'review':
                 self.assertIn('Review draft', visible)
+                self.assertIn('Owner: A &amp; B', html)
         self.assertFalse(self.state())
 
     def test_dependencies_install_when_missing_and_report_install_failure(self):
@@ -201,9 +222,9 @@ workflow = Workflow(
             ```"""
             self.fail('Static compilation evaluated a runtime hook')
         workflow = controller.workflow
-        workflow.options['publish'].action = workflow.branches['route'].select = forbidden
+        workflow.options['publish'].owner = workflow.options['publish'].action = workflow.branches['route'].select = forbidden
         for state in workflow.states.values():
-            state.precheck = state.owner = state.options = forbidden
+            state.precheck = state.delivery = state.options = forbidden
             if state.view:
                 state.view = forbidden
         preview = sop_artifacts.compile_preview(controller)
@@ -224,8 +245,8 @@ workflow = Workflow(
         with self.assertRaisesRegex(ValueError, 'State review.*explicit static preview'):
             sop_artifacts.compile_preview(controller)
         workflow.states['review'].preview = 'Review {note}.'
-        for state in workflow.states.values():
-            state.owner = None
+        self.assertEqual(preview['nodes']['review']['delivery'], 'forbidden (dynamic)')
+        self.assertEqual(preview['nodes']['publish']['owner'], 'forbidden (dynamic)')
         context = {'issue_id': 'fixture-issue', 'argv': ['publish', '--note', 'report'],
                    'output': {**resumed, 'workspace': 'private-workspace', 'data': {'private': True}},
                    'action_outputs': {'publish': {'this_round_reply_guidance': 'Published report.'}}}

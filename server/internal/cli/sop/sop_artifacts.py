@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from common import upload_issue_file, write_artifact
+from common import agent_name, upload_issue_file, write_artifact
 import sop
 from sop_protocol import SOPError, agent_decision, callback, finished_instruction, redact
 from sop_state import multica, reply_parent
@@ -62,6 +62,17 @@ def graph_svg(source, identifier):
     return result.stdout[result.stdout.index('<svg'):]
 
 
+def declaration_label(value):
+    if callable(value):
+        name = getattr(value, '__name__', '')
+        return name + ' (dynamic)' if name and name != '<lambda>' else 'dynamic'
+    if isinstance(value, tuple):
+        return ' or '.join(map(declaration_label, value))
+    if isinstance(value, dict):
+        return value['issue_id'] + ' / ' + value['thread']
+    return agent_name(value) if value and value != 'member' else value
+
+
 def compile_preview(controller):
     """Compile declarations only, without evaluating runtime hooks or factories."""
     workflow = controller.workflow
@@ -89,12 +100,16 @@ def compile_preview(controller):
         if key == workflow.FINISHED:
             value.update(kind='finished', instruction=finished_instruction(controller))
         elif isinstance(node, sop.State):
+            if node.delivery is not None:
+                value['delivery'] = declaration_label(node.delivery)
             value.update(kind='state', next_step=[
                 {**callback(controller.SOP_NAME, declared[target].prompt, declared[target].callback()), 'node': target}
                 for target in destinations])
         else:
             value.update(kind='action' if isinstance(node, sop.Option) else 'branch', destinations=destinations)
             if isinstance(node, sop.Option):
+                if node.owner is not None:
+                    value['owner'] = declaration_label(node.owner)
                 value['parameters'] = parameters(node.params)
                 if node.this_round_reply_guidance_preview is not None:
                     value['this_round_reply_guidance'] = text(node.this_round_reply_guidance_preview, 'Option ' + node.name)
@@ -104,15 +119,6 @@ def compile_preview(controller):
 
 def state_artifact(context, controller, result):
     """Render the static declaration JSON beside the resolved current-state output."""
-    def owner_label(owner):
-        if not owner:
-            return ''
-        if 'issue_id' not in owner:
-            return owner['name']
-        if not owner.get('id'):
-            return 'outer:human'
-        return 'outer:' + (owner.get('name') or owner['id'])
-
     preview = compile_preview(controller)
     status = result['status']
     recovery = context.get('state', {}).get('recovery', {})
@@ -126,14 +132,14 @@ def state_artifact(context, controller, result):
         details.update(failed_state=phase, boundary=assertion.get('boundary'), error=result['error'])
     current = redact(agent_decision(context.get('output', {})))
     finished = result.get('finished') or status == 'quitted'
-    caller = os.environ.get('MULTICA_AGENT_NAME') or context.get('agent_id') or 'Caller'
-    owner = 'None' if finished else redact(owner_label(context.get('current_owner')) or caller)
+    delivery = None if finished else context.get('state', {}).get('delivery')
+    destination = redact(declaration_label(delivery) or 'None')
     instruction = current.get('instruction', '').removeprefix(f'You are in SOP state "{status}". ')
     choices = current.get('next_step', [])
     step = choices[0] if choices else {}
     next_step = 'None' if finished else step.get('instruction') or instruction
     summary = ('<header><h1>' + escape(controller.SOP_NAME) + '</h1>'
-               '<p><strong>State</strong> ' + escape(status) + ' &nbsp; <strong>Owner</strong> ' + escape(owner) + '</p>'
+               '<p><strong>State</strong> ' + escape(status) + ' &nbsp; <strong>Delivery</strong> ' + escape(destination) + '</p>'
                '<p><strong>Next step</strong> ' + escape(next_step) + '</p>')
     if step.get('command'):
         summary += '<pre>' + escape(step['command']) + '</pre>'
@@ -142,13 +148,14 @@ def state_artifact(context, controller, result):
 
     quote = json.dumps
     diagram = 'digraph workflow {\nrankdir=LR; bgcolor="transparent";\nnode [shape=box];\n'
+    live = dict(context.get('choice_owners', ()))
     for key, value in preview['nodes'].items():
         label = escape(value['name'])
-        if value['kind'] == 'state':
-            declared = controller.workflow.states[key].owner
-            name = owner if key == phase else owner_label(declared if not callable(declared) else None)
-            if name:
-                label += '<BR/><FONT POINT-SIZE="10">' + escape(redact(name)) + '</FONT>'
+        if value['kind'] == 'action' and live.get(key):
+            value = {**value, 'owner': declaration_label(live[key])}
+        for field in ('delivery', 'owner'):
+            if field in value:
+                label += '<BR/><FONT POINT-SIZE="10">' + field.title() + ': ' + escape(redact(value[field])) + '</FONT>'
         attributes = ['id=' + quote('state_' + key), 'label=<' + label + '>']
         if value['kind'] == 'action':
             attributes += ['shape=plain', 'style=""', 'fontsize=12']
@@ -221,8 +228,8 @@ def publish_artifacts(context, controller, result):
     resume = getattr(context.get('args'), 'event', None) == 'init'
     if shifted or resume and (result.get('ok') or result.get('status') in ('error', 'blocked')):
         try:
-            inputs = [os.environ.get('MULTICA_TASK_ID'), context.get('agent_id'), os.environ.get('MULTICA_AGENT_NAME'),
-                      context.get('current_owner'), result['status'], context.get('output')]
+            inputs = [os.environ.get('MULTICA_TASK_ID'), context.get('state', {}).get('delivery'),
+                      context.get('choice_owners'), result['status'], context.get('output')]
             key = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
             if context.get('artifact_key') != key:
                 upload_issue_file({'issue_id': context['issue_id'], 'filename': controller.SOP_NAME + '-state.html'},

@@ -118,7 +118,7 @@ def exception_result(error, context):
 
 
 def agent_decision(output):
-    return {key: output[key] for key in ('status', 'instruction', 'next_step', 'error', 'evidence', 'usage') if key in output}
+    return {key: output[key] for key in ('status', 'instruction', 'next_step', 'error', 'evidence', 'usage', 'attachment_id') if key in output}
 
 
 def finished_instruction(controller):
@@ -144,7 +144,7 @@ def response(result, *, reply_guidance=True):
     output = {'status': result['status'], 'instruction': instruction, 'next_step': options}
     if result.get('error'):
         output['error'] = {key: result['error'][key] for key in ('code', 'message')}
-    for key in ('evidence', 'usage'):
+    for key in ('evidence', 'usage', 'attachment_id'):
         value = result.get(key)
         if isinstance(value, dict):
             value = {k: v for k, v in value.items() if v not in (None, '', [], {})}

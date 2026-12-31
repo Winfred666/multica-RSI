@@ -67,8 +67,16 @@ var sopRunCmd = &cobra.Command{
 			if depth == 0 {
 				depth = cli.DefaultSOPMaxActionDepth
 			}
+			token := resolveToken(cmd)
+			caller := ""
+			if strings.HasPrefix(token, cli.TaskTokenPrefix) {
+				caller = "agent"
+			} else if token != "" {
+				caller = "member"
+			}
 			env := append(os.Environ(), "MULTICA_SERVER_URL="+tryResolveServerURL(cmd),
-				"MULTICA_WORKSPACE_ID="+resolveWorkspaceID(cmd), "MULTICA_TOKEN="+resolveToken(cmd),
+				"MULTICA_WORKSPACE_ID="+resolveWorkspaceID(cmd), fmt.Sprintf("MULTICA_TOKEN=%s", token),
+				"MULTICA_SOP_CALLER_TYPE="+caller,
 				"MULTICA_SOP_MAX_ACTION_DEPTH="+strconv.Itoa(depth), "MULTICA_APP_URL="+tryResolveAppURL(cmd))
 			err = cli.RunSOP(cmd.Context(), sop, filepath.Join(stateRoot, "sop", sop.Name), workdir, args[1:], env, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr())
 			var exit *exec.ExitError

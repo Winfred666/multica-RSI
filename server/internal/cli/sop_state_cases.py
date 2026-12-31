@@ -50,26 +50,145 @@ workflow = Workflow(
         self.assertFalse(self.state())
         self.assertFalse((self.package / '.state').exists())
 
-    def test_human_gate_instructions_and_forward_link(self):
+    def test_delivery_and_owner_declarations(self):
+        from sop import Option, State, owner_ids
+
+        for extra in ('content', 'attachment_id', 'id', 'name'):
+            with self.assertRaises(ValueError):
+                State('review', 'Review', delivery={'issue_id': 'target', 'thread': 'parent', extra: 'value'})
+        for owner in ({'id': 'peer'}, ['member', 'peer'], {'member', 'peer'}, (), ('peer',)):
+            with self.assertRaises(ValueError):
+                Option('approve', owner=owner)
+            with self.assertRaises(ValueError):
+                owner_ids(lambda context: owner, {})
+        self.assertEqual(owner_ids(lambda context: ('member', 'peer'), {}), ('member', 'peer'))
+
+    def test_forwarded_agent_request_triggers_only_on_destination(self):
         import sop_state
 
-        owner = {'issue_id': 'source', 'thread': 'parent', 'id': '', 'content': '/note Check the budget.',
-                 'attachment_id': 'budget'}
+        target = {'issue_id': 'destination', 'thread': 'dispatch'}
         context = {'issue_id': 'source', 'issue_identifier': 'LAB-12', 'workspace_id': 'lab',
                    'native_issue_id': 'source', 'native_comment_id': 'parent',
-                   'state': {'status': 'review', 'owner': owner}, 'skill': 'review'}
-        with patch.object(sop_state, 'comment', return_value={'id': 'question'}) as post, \
-                patch.object(sop_state, 'save_state'), patch.object(sop_state, 'request', return_value={'slug': 'lab'}):
-            sop_state.render_addressed_state(context, {'instruction': 'Choose.'})
-            header, body = post.call_args.args[1].split('\n', 1)
-            self.assertTrue(header.startswith('!sop-render review '))
-            self.assertEqual(json.loads(body)['instruction'], 'Check the budget.\n\nChoose.')
-            self.assertEqual(json.loads(body)['attachment_id'], 'budget')
-            owner['issue_id'] = 'destination'
-            context['state'].pop('questionnaire')
-            sop_state.render_addressed_state(context, {'instruction': 'Choose.'})
-            self.assertEqual(json.loads(post.call_args_list[-2].args[1].split('\n', 1)[1])['attachment_id'], 'budget')
-            post.assert_called_with('destination', '/note Check the budget.\n\n[Question](/lab/issues/LAB-12#comment-question)', 'parent')
+                   'state': {'status': 'review', 'delivery': target}, 'skill': 'review'}
+        message = '[@Reviewer](mention://agent/peer) Submit the candidate'
+        with (patch.object(sop_state, 'comment', return_value={'id': 'question'}) as post,
+              patch.object(sop_state, 'save_state'), patch.object(sop_state, 'request', return_value={'slug': 'lab'})):
+            for _ in range(2):
+                sop_state.render_questionnaire(context, {'instruction': 'You are in SOP state "review". ' + message})
+            self.assertEqual(post.call_count, 2)
+            self.assertTrue(post.call_args_list[0].args[1].startswith('/note !sop-render review '))
+            post.assert_called_with('destination', message + '\n\n[Question](/lab/issues/LAB-12#comment-question)', 'dispatch')
+
+    def test_direct_and_forwarded_decisions_use_the_respondent(self):
+        self.enterContext(patch.dict(os.environ, self.env, clear=True))
+        import sop_state
+        import wrapper
+
+        wrapper.ROOT, wrapper.STATE_DIR, wrapper.SOP_NAME = self.package, self.state_dir, self.skill_name()
+        controller = wrapper.load_controller()
+        workflow = controller.workflow
+        source = self.env['MULTICA_ISSUE_ID']
+        target = {'issue_id': 'destination', 'thread': 'dispatch'}
+        run = {'id': 'task', 'agent_id': 'peer', 'trigger_comment_id': 'answer'}
+        answer = {'id': 'answer', 'issue_id': source, 'parent_id': 'question', 'author_type': 'agent'}
+        state = {'status': 'decision', 'reviewer_id': 'peer', 'summary': 'Draft', 'attachment_id': 'report'}
+
+        def request(path):
+            if path == '/api/workspaces/fixture-workspace':
+                return {'slug': 'lab'}
+            self.assertEqual(path, '/api/issues/fixture-issue/task-runs?active=true')
+            return [run]
+
+        def step(*args, allowed=True):
+            with patch('sys.stdout', new_callable=io.StringIO) as output:
+                code = wrapper.main(list(args))
+            self.assertEqual(code, 0 if allowed else 1, output.getvalue())
+            data = json.loads(output.getvalue())
+            if not allowed:
+                self.assertEqual(data['error']['code'], 'unauthorized')
+            return data['status']
+
+        for forwarded in (False, True):
+            for action, status in (('rework', 'ready'), ('approve', 'FINISHED')):
+                with (self.subTest(forwarded=forwarded, action=action),
+                      patch.dict(os.environ, MULTICA_TASK_ID='task', MULTICA_SOP_CALLER_TYPE='agent',
+                                 MULTICA_AGENT_ID='peer', MULTICA_COMMENT_ID='answer'),
+                      patch.object(wrapper, 'load_controller', return_value=controller),
+                      patch.object(wrapper, 'publish_artifacts'),
+                      patch.object(sop_state, 'request', side_effect=request),
+                      patch.object(sop_state, 'read_comment', return_value=answer) as read,
+                      patch.object(sop_state, 'comment', return_value={'id': 'question'}) as post,
+                      patch.object(sop_state, 'update_questionnaire') as update):
+                    callback = workflow.options[action].action = Mock(return_value={})
+                    workflow.states['decision'].delivery = (lambda context: target) if forwarded else 'member'
+                    self.metadata.write_text(json.dumps({source: {'sop.fixture-sop': json.dumps(state)}}))
+                    step('--thread', 'parent')
+                    self.assertEqual(step(), 'decision')
+                    self.assertEqual(post.call_count, 2 if forwarded else 1)
+                    issue, question, parent = post.call_args_list[0].args
+                    self.assertEqual((issue, parent), (source, 'parent'))
+                    header, body = question.split('\n', 1)
+                    self.assertEqual(set(json.loads(header[header.index('{'):])), {'issue_id', 'thread'})
+                    self.assertEqual(json.loads(body)['instruction'], 'You are in SOP state "decision". Draft')
+                    self.assertEqual(json.loads(body)['attachment_id'], 'report')
+                    self.assertEqual(self.state()['output']['attachment_id'], 'report')
+                    if forwarded:
+                        post.assert_called_with('destination', '[Question](/lab/issues/fixture-issue#comment-question)', 'dispatch')
+                    post.reset_mock()
+                    update.return_value = question
+                    saved = self.metadata.read_bytes()
+                    args = [action, '--issue', source]
+                    answer.update(author_id='other', author_type='agent', content='!sop-remote fixture-sop ' +
+                                  json.dumps({'args': args, 'que_comment_id': 'question'}))
+                    run['kind'] = 'remote_sop' if forwarded else 'direct'
+                    if not forwarded:
+                        run['agent_id'] = os.environ['MULTICA_AGENT_ID'] = 'other'
+                    step(*args, allowed=False)
+                    self.assertEqual(self.metadata.read_bytes(), saved)
+                    callback.assert_not_called()
+                    update.assert_not_called()
+                    post.assert_not_called()
+                    run['agent_id'] = os.environ['MULTICA_AGENT_ID'] = answer['author_id'] = 'peer'
+                    if action == 'approve':
+                        step(*args, allowed=False)
+                        answer.update(author_type='member', author_id='member-id')
+                        if not forwarded:
+                            os.environ.pop('MULTICA_TASK_ID')
+                            os.environ.pop('MULTICA_AGENT_ID')
+                            os.environ.pop('MULTICA_COMMENT_ID')
+                            os.environ['MULTICA_SOP_CALLER_TYPE'] = 'member'
+                    self.assertEqual(step(*args), status)
+                    callback.assert_called_once()
+                    self.assertNotIn('questionnaire', self.state())
+                    if forwarded:
+                        read.assert_called_with(source, 'answer')
+                        post.assert_called_once_with('destination', question, 'dispatch')
+
+    def test_remote_command_must_match_current_native_reply(self):
+        import sop_state
+
+        context = {'issue_id': 'source', 'native_issue_id': 'source', 'native_comment_id': 'answer',
+                   'agent_id': 'daemon', 'skill': 'review', 'argv': ['approve', '--reason', 'ok']}
+        state = {'status': 'decision', 'questionnaire': {'status': 'decision', 'que_comment_id': 'question'}}
+        run = {'id': 'task', 'agent_id': 'daemon', 'kind': 'remote_sop', 'trigger_comment_id': 'answer'}
+        command = '!sop-remote review {"args":["approve","--reason","ok"],"que_comment_id":"question"}'
+        answer = {'issue_id': 'source', 'parent_id': 'question', 'author_type': 'member', 'author_id': 'm',
+                  'content': command}
+        with (patch.dict(os.environ, MULTICA_TASK_ID='task', MULTICA_SOP_CALLER_TYPE='agent'),
+              patch.object(sop_state, 'request', return_value=[run]),
+              patch.object(sop_state, 'read_comment') as read):
+            for change in ({'parent_id': 'old'}, {'issue_id': 'destination'}, {'author_type': 'system'},
+                           {'content': command.replace('question', 'previous')},
+                           {'content': command.replace('ok', 'edited')},
+                           {'content': command.replace('review', 'different')},
+                           {'content': '!sop-remote review {'}, {'content': 'edited away'}):
+                read.return_value = {**answer, **change}
+                with self.subTest(change=change), self.assertRaises(sop_state.SOPError):
+                    sop_state.respondent(context, state)
+            read.return_value = answer
+            self.assertEqual(sop_state.respondent(context, state), ('member', 'm'))
+            run['kind'] = 'direct'
+            self.assertEqual(sop_state.respondent(context, state), ('agent', 'daemon'))
 
     def test_issue_sop_isolation_handoff_and_quit(self):
         initial = self.run_sop()
@@ -188,7 +307,7 @@ workflow = Workflow(
         self.assertEqual(self.run_sop(valid=False)['error']['code'], 'cli_error')
         self.env.pop('SOP_TEST_CLI_FAIL')
         self.env['SOP_TEST_WRITE_FAIL'] = '1'
-        self.assertEqual(self.run_sop('submit', '--reviewer-id', 'peer', '--reviewer-name', 'Peer',
+        self.assertEqual(self.run_sop('submit', '--reviewer-id', 'peer',
                                       '--summary', 'Check it', valid=False)['error']['code'], 'state_write_failed')
         self.assertEqual(self.run_sop('quit', valid=False)['error']['code'], 'state_write_failed')
         self.assertEqual(self.metadata.read_bytes(), saved)

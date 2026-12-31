@@ -1,4 +1,4 @@
-"""Issue metadata persistence and addressed SOP questionnaires."""
+"""Issue metadata persistence and SOP questionnaires."""
 
 import errno
 import json
@@ -153,6 +153,43 @@ def read_comment(issue_id, identifier):
         params.update(before=headers['X-Multica-Next-Before'], before_id=headers['X-Multica-Next-Before-Id'])
 
 
+def respondent(context, state):
+    """Bind remote commands to the triggering answer, never to the executing agent."""
+    agent = context['agent_id']
+    task = os.getenv('MULTICA_TASK_ID')
+    source = context['native_issue_id']
+    if os.getenv('MULTICA_SOP_CALLER_TYPE') == 'member':
+        return 'member', None
+    if not task or not source:
+        return None, None
+    runs = request('/api/issues/' + source + '/task-runs?active=true')
+    run = next((row for row in runs if row['id'] == task), None)
+    if not run or not agent or run['agent_id'] != agent:
+        raise SOPError('unauthorized', 'Cannot verify the calling agent.')
+    if run['kind'] != 'remote_sop':
+        return 'agent', agent
+
+    publication = state.get('questionnaire', {})
+    question = publication.get('que_comment_id')
+    trigger = run.get('trigger_comment_id')
+    if (not question or 'args' in publication or publication['status'] != state['status']
+            or source != context['issue_id'] or not trigger or trigger != context['native_comment_id']):
+        raise SOPError('unauthorized', 'Reply to the current source question.')
+    answer = read_comment(source, trigger)
+    prefix = '!sop-remote ' + context['skill'] + ' '
+    content = answer['content'].strip()
+    try:
+        payload = json.loads(content[len(prefix):]) if content.startswith(prefix) else None
+    except ValueError:
+        payload = None
+    if (answer['issue_id'] != source or answer.get('parent_id') != question or
+            answer.get('author_type') not in ('member', 'agent') or not answer.get('author_id') or
+            not isinstance(payload, dict) or payload.get('que_comment_id', question) != question or
+            payload.get('args') != context['argv']):
+        raise SOPError('unauthorized', 'The native answer must match the current source question and command.')
+    return answer['author_type'], answer['author_id']
+
+
 def update_comment(context, row, content):
     content = '/note ' + content.removeprefix('/note').lstrip()
     if row['content'] != content:
@@ -182,40 +219,40 @@ def clean_questionnaire(context):
     context['state'].pop('questionnaire', None)
 
 
-def render_addressed_state(context, rendered, *, refresh=False):
+def render_questionnaire(context, rendered, *, refresh=False):
     """Retry publication from saved state without replaying the entering action."""
     state = context['state']
     publication = state.get('questionnaire', {})
     if publication and ('args' in publication or publication['status'] != state['status']):
         clean_questionnaire(context)
         save_state(context, state)
-    owner = state.get('owner')
-    if not owner:
+    delivery = state.get('delivery')
+    if delivery is None:
         return
     publication = state.setdefault('questionnaire', {'status': state['status']})
+    target = {} if delivery == 'member' else delivery
+    issue = target.get('issue_id', context['issue_id'])
+    forward = issue != context['issue_id']
     parent = reply_parent(context)
-    if (not publication.get('que_comment_id') and not parent or
-            owner['issue_id'] != context['issue_id'] and not owner['thread']):
+    thread = target.get('thread', parent)
+    if not forward:
+        parent = thread
+    if not publication.get('que_comment_id') and (not parent or not thread):
         raise SOPError('missing_thread', 'Questionnaires require --thread or a triggering comment on the source issue')
-    destination = {key: owner[key] for key in ('issue_id', 'thread', 'id')}
+    destination = {'issue_id': issue, 'thread': thread}
     answer = '!sop-remote ' + context['skill'] + ' {"args":[...]}'
     command = shlex.join(['multica', 'issue', 'comment', 'add', context['issue_id'],
-                          '--parent', publication.get('que_comment_id', parent), '--content-file', '<answer-file>'])
+                          '--parent', publication.get('que_comment_id', '<question-comment-id>'), '--content-file', '<answer-file>'])
     rendered = {**rendered, 'next_step': [
         {**step, 'command': step['command'] + ' --issue ' + shlex.quote(context['issue_id'])}
         for step in rendered.get('next_step', [])], 'how_to_step': (
         'Save ' + answer + ' in a UTF-8 file, then post it with: ' + command + '. '
-        'Replace [...] with the chosen next_step command arguments after multica sop run ' + context['skill'] +
+        'Use the question comment ID for --parent. Replace [...] with the chosen next_step command arguments '
+        'after multica sop run ' + context['skill'] +
         ', including --issue ' + context['issue_id'] +
         ' and filling its placeholders; args must be a JSON array of strings.')}
     if refresh or not publication.get('que_comment_id'):
-        prefix = '' if owner['issue_id'] != context['issue_id'] else owner['content'].removeprefix('/note').strip()
-        if prefix and not owner['id']:
-            rendered['instruction'] = prefix + '\n\n' + rendered['instruction']
-            prefix = ''
-        if owner.get('attachment_id'):
-            rendered['attachment_id'] = owner['attachment_id']
-        header = (prefix + ' !sop-render ' + context['skill'] + ' ' + json.dumps(destination)).lstrip()
+        header = ('/note ' if forward else '') + '!sop-render ' + context['skill'] + ' ' + json.dumps(destination)
         content = header + '\n' + json.dumps(rendered, allow_nan=False)
         if publication.get('que_comment_id'):
             update_questionnaire(context, publication, content)
@@ -223,10 +260,13 @@ def render_addressed_state(context, rendered, *, refresh=False):
             context['external_write_attempted'] = True
             publication['que_comment_id'] = comment(context['issue_id'], content, parent)['id']
         save_state(context, state)
-    if owner['issue_id'] != context['issue_id'] and not publication.get('forwarded_comment_id'):
+    if forward and not publication.get('forwarded_comment_id'):
         workspace = request('/api/workspaces/' + context['workspace_id'])
         link = '/' + workspace['slug'] + '/issues/' + context['issue_identifier'] + '#comment-' + publication['que_comment_id']
         context['external_write_attempted'] = True
-        publication['forwarded_comment_id'] = comment(owner['issue_id'],
-            owner['content'] + '\n\n[Question](' + link + ')', owner['thread'])['id']
+        link = '[Question](' + link + ')'
+        instruction = rendered['instruction'].removeprefix(f'You are in SOP state "{state["status"]}". ')
+        if re.match(r'\[@[^]]+\]\(mention://agent/[^)]+\)', instruction):
+            link = instruction + '\n\n' + link
+        publication['forwarded_comment_id'] = comment(issue, link, thread)['id']
         save_state(context, state)
