@@ -76,7 +76,7 @@ def set_state_metadata(issue_id, key, value):
 def state_key(context):
     key = 'sop.' + context['skill']
     if len(key) > 64:
-        raise SOPError('invalid_state_key', 'Issue-bound SOP names must be at most 60 characters')
+        raise SOPError('invalid_state_key', public_message='Issue-bound SOP names must be at most 60 characters')
     return key
 
 
@@ -93,10 +93,10 @@ def read_state(context, phases=None):
     try:
         state = json.loads(value)
     except (TypeError, json.JSONDecodeError) as error:
-        raise SOPError('invalid_state', 'Invalid SOP metadata JSON: ' + str(error)) from error
+        raise SOPError('invalid_state', public_message='Invalid SOP metadata JSON: ' + str(error)) from error
     if (not isinstance(state, dict) or not isinstance(state.get('status'), str) or
             phases is not None and state['status'] not in phases):
-        raise SOPError('invalid_state', 'SOP metadata must contain a declared status')
+        raise SOPError('invalid_state', public_message='SOP metadata must contain a declared status')
     for choice in state.get('output', {}).get('next_step', []):
         if choice.get('command'):
             words = shlex.split(choice['command'])
@@ -149,7 +149,7 @@ def read_comment(issue_id, identifier):
         if row is not None:
             return row
         if not headers.get('X-Multica-Next-Before'):
-            raise SOPError('missing_questionnaire', 'Questionnaire comment not found in its thread')
+            raise SOPError('missing_questionnaire', public_message='Questionnaire comment not found in its thread')
         params.update(before=headers['X-Multica-Next-Before'], before_id=headers['X-Multica-Next-Before-Id'])
 
 
@@ -165,7 +165,7 @@ def respondent(context, state):
     runs = request('/api/issues/' + source + '/task-runs?active=true')
     run = next((row for row in runs if row['id'] == task), None)
     if not run or not agent or run['agent_id'] != agent:
-        raise SOPError('unauthorized', 'Cannot verify the calling agent.')
+        raise SOPError('unauthorized', public_message='Cannot verify the calling agent.')
     if run['kind'] != 'remote_sop':
         return 'agent', agent
 
@@ -186,7 +186,7 @@ def respondent(context, state):
             answer.get('author_type') not in ('member', 'agent') or not answer.get('author_id') or
             not isinstance(payload, dict) or payload.get('que_comment_id', question) != question or
             payload.get('args') != context['argv']):
-        raise SOPError('unauthorized', 'The native answer must match the current source question and command.')
+        raise SOPError('unauthorized', public_message='The native answer must match the current source question and command.')
     return answer['author_type'], answer['author_id']
 
 
@@ -221,6 +221,8 @@ def clean_questionnaire(context):
 
 def render_questionnaire(context, rendered, *, refresh=False):
     """Retry publication from saved state without replaying the entering action."""
+    if rendered.get('error'):
+        return
     state = context['state']
     publication = state.get('questionnaire', {})
     if publication and ('args' in publication or publication['status'] != state['status']):

@@ -20,6 +20,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
 	"github.com/multica-ai/multica/server/internal/chattitle"
+	"github.com/multica-ai/multica/server/internal/cli/sopfailure"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/featureflags"
@@ -6511,8 +6512,8 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	// daemon hiccup. Delegated failures keep this existing failed-issue comment
 	// in addition to the coordinator recovery signal, preserving visibility on
 	// both sides of a cross-issue handoff.
-	if errMsg != "" && task.IssueID.Valid && retried == nil {
-		s.createAgentComment(ctx, task.IssueID, task.AgentID, redact.Text(errMsg), "system", task.TriggerCommentID, task.ID)
+	if retried == nil {
+		s.postTaskFailure(ctx, task)
 	}
 
 	// Quick-create tasks: push a failure inbox notification to the
@@ -7505,6 +7506,17 @@ func (s *TaskService) chatSessionAllowsAgentRetry(ctx context.Context, q *db.Que
 	return active, nil
 }
 
+func (s *TaskService) postTaskFailure(ctx context.Context, task db.AgentTaskQueue) {
+	if !task.IssueID.Valid || task.Error.String == "" {
+		return
+	}
+	content := task.Error.String
+	if TaskContextType(task) == protocol.TaskKindRemoteSOP {
+		content = sopfailure.Comment(content)
+	}
+	s.createAgentComment(ctx, task.IssueID, task.AgentID, redact.Text(content), "system", task.TriggerCommentID, task.ID)
+}
+
 // HandleFailedTasks runs the post-failure side effects for a batch of
 // freshly-failed tasks: optional auto-retry, task:failed event broadcast,
 // agent status reconciliation, and (when an issue has no remaining active
@@ -7547,9 +7559,7 @@ func (s *TaskService) HandleFailedTasks(ctx context.Context, tasks []db.AgentTas
 			}
 			// Same terminal-failure comment FailTaskWithTransition posts, so
 			// swept tasks are not silent on their issue.
-			if t.IssueID.Valid && t.Error.String != "" {
-				s.createAgentComment(ctx, t.IssueID, t.AgentID, redact.Text(t.Error.String), "system", t.TriggerCommentID, t.ID)
-			}
+			s.postTaskFailure(ctx, t)
 		}
 
 		failureReason := "agent_error"

@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/cli"
+	"github.com/multica-ai/multica/server/internal/cli/sopfailure"
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
 )
 
@@ -19,7 +21,8 @@ func (d *Daemon) executeRemoteSOP(ctx context.Context, task Task) (TaskResult, e
 	if _, err := d.client.StartTask(ctx, task); err != nil {
 		return TaskResult{}, err
 	}
-	output, code, err := d.runRemoteSOP(ctx, task)
+	var failure sopfailure.Report
+	output, code, err := d.runRemoteSOP(ctx, task, &failure)
 	diagnostic := ""
 	if err != nil {
 		diagnostic = err.Error()
@@ -31,7 +34,8 @@ func (d *Daemon) executeRemoteSOP(ctx context.Context, task Task) (TaskResult, e
 	}
 	// The terminal failure callback posts one redacted reply to the command.
 	if err != nil {
-		return TaskResult{}, fmt.Errorf("SoP command failed: %w\n%s", err, strings.TrimSpace(output))
+		cause := fmt.Errorf("SoP command failed: %w\n%s", err, strings.TrimSpace(output))
+		return TaskResult{Status: "failed", Comment: failure.Encode(), FailureReason: taskRunFailureReason(cause)}, nil
 	}
 	return TaskResult{Status: "completed"}, nil
 }
@@ -41,7 +45,7 @@ type remoteSOPCommand struct {
 	QuestionID string   `json:"que_comment_id"`
 }
 
-func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, error) {
+func (d *Daemon) runRemoteSOP(ctx context.Context, task Task, failure *sopfailure.Report) (string, int, error) {
 	token, err := taskScopedAuthToken(task)
 	if err != nil {
 		return "", 1, err
@@ -60,6 +64,7 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 		return "", 1, err
 	}
 	var state struct {
+		Status        string `json:"status"`
 		WorkDir       string `json:"workdir"`
 		Questionnaire struct {
 			ID string `json:"que_comment_id"`
@@ -72,11 +77,14 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 	if err := json.Unmarshal([]byte(raw), &state); err != nil {
 		return "", 1, fmt.Errorf("read SoP state: %w", err)
 	}
+	failure.State = state.Status
 	if command.QuestionID != "" && command.QuestionID != state.Questionnaire.ID {
-		return "", 1, fmt.Errorf("this SoP question is no longer active")
+		failure.Message = "this SoP question is no longer active"
+		return "", 1, errors.New(failure.Message)
 	}
 	if state.WorkDir == "" {
-		return "", 1, fmt.Errorf("remote SOP requires the target working directory")
+		failure.Message = "remote SOP requires the target working directory"
+		return "", 1, errors.New(failure.Message)
 	}
 	// Use the same CLI as the running daemon for both the engine and its
 	// callbacks. The controller is a task and must never receive the daemon PAT.
@@ -95,10 +103,12 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 			return "", 1, err
 		}
 	}
+	failureFile := filepath.Join(configDir, "failure.json")
 	process := exec.CommandContext(ctx, binary, append([]string{"sop", "run", name}, command.Args...)...)
 	process.Dir = state.WorkDir
 	process.Env = append(os.Environ(), "MULTICA_AGENT_ID="+task.AgentID, "MULTICA_TASK_ID="+task.ID,
 		"MULTICA_ISSUE_ID="+task.IssueID, "MULTICA_WORKSPACE_ID="+task.WorkspaceID,
+		"MULTICA_SOP_FAILURE_FILE="+failureFile,
 		"MULTICA_COMMENT_ID="+task.TriggerCommentID, "MULTICA_CLI_PATH="+binary,
 		cli.TaskConfigRootEnv+"="+configDir, "MULTICA_SOP_SKILL_ROOTS="+skillsDir,
 		"PATH="+filepath.Dir(binary)+string(os.PathListSeparator)+os.Getenv("PATH"),
@@ -107,6 +117,12 @@ func (d *Daemon) runRemoteSOP(ctx context.Context, task Task) (string, int, erro
 	code := 0
 	if err != nil {
 		code = 1
+		if data, readErr := os.ReadFile(failureFile); readErr == nil {
+			report := *failure
+			if json.Unmarshal(data, &report) == nil {
+				*failure = report
+			}
+		}
 		if process.ProcessState != nil && process.ProcessState.ExitCode() > 0 {
 			code = process.ProcessState.ExitCode()
 		}

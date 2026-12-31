@@ -234,6 +234,7 @@ class Workflow:
         matches = [option for option in options if option.name.lower() == args.event]
         if not matches:
             raise context['error']('invalid_transition', 'Choose one of the returned options for ' + state.name)
+        context['action'] = matches[0].name
         parsed, errors = [], []
         for option in matches:
             parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
@@ -296,8 +297,8 @@ class Workflow:
             return
         if kind == 'agent' and identifier != 'member' and identifier in owners:
             return
-        raise context['error']('unauthorized', 'You cannot choose ' + option.name + '.',
-                               'Leave the decision open for an allowed respondent.')
+        raise context['error']('unauthorized', public_message='You cannot choose ' + option.name + '.',
+                               hint='Leave the decision open for an allowed respondent.')
 
     def execute_node(self, node, args, context, depth=0, result=None, *, parsed=False):
         if isinstance(node, State):
@@ -307,7 +308,8 @@ class Workflow:
             depth += 1
             if depth > self.max_action_depth:
                 raise context['error']('action_depth_exceeded',
-                                       'SoP action depth exceeds ' + str(self.max_action_depth))
+                                       public_message='SoP action depth exceeds ' + str(self.max_action_depth))
+            context['action'] = node.name
             if not parsed:
                 self.bind_inputs(node, args, context)
             result = (node.action(args, context) if node.action else {}) or {}

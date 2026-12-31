@@ -31,7 +31,7 @@ class SymbolicProtocol(ArtifactCases, StateCases, unittest.TestCase):
         self.state_dir.mkdir()
         self.enterContext(patch.object(sys, 'path', [str(self.engine), str(self.package), *sys.path]))
         self.enterContext(patch.dict(sys.modules))
-        for name in ('common', 'sop', 'monitor', 'wrapper', 'sop_protocol', 'sop_state', 'sop_artifacts'):
+        for name in ('common', 'sop', 'monitor', 'wrapper', 'sop_failure', 'sop_protocol', 'sop_state', 'sop_artifacts'):
             sys.modules.pop(name, None)
         self.metadata = self.root / 'metadata'
         binary = self.root / 'bin'
@@ -94,6 +94,93 @@ else:
                                 cwd=cwd or self.root, env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0 if valid else 1, result.stderr + result.stdout)
         return json.loads(result.stdout) if json_output else result.stdout.strip()
+
+    def test_remote_failure_uses_chained_action_and_exact_script_revision(self):
+        (self.package / 'controller.py').write_text("""from sop import FINISHED, Option, Parameter, State, Workflow
+from checks import check
+workflow = Workflow(State('ready', 'Ready', initial=True),
+                    Option('submit', params=(Parameter('--note'),)), Option('verify', action=check),
+                    edges=(('ready', 'submit'), ('submit', 'verify'), ('verify', FINISHED)))
+""")
+        helper = self.package / 'checks.py'
+        self.env['SOP_TEST_SECRET'] = self.root.name
+        helper.write_text("import os\ndef check(args, context):\n"
+                          "    raise context['error']('missing', args.note, public_message='Missing build_'"
+                          " + args.note + '.json ' + os.environ['SOP_TEST_SECRET'])\n")
+
+        def git(*args):
+            return subprocess.check_output(['git', '-C', self.root, *args], text=True).strip()
+
+        git('init', '-q')
+        git('remote', 'add', 'origin', 'git@github.com:example/project.git')
+        git('add', 'skill')
+        git('-c', 'user.name=Test', '-c', 'user.email=', '-c', 'commit.gpgsign=false',
+            'commit', '-qm', 'Fixture')
+        destination = self.root / 'report'
+        self.env['MULTICA_SOP_FAILURE_FILE'] = str(destination)
+        self.run_sop()
+        self.assertFalse(destination.exists())
+        note = 'unpublished' * 140
+        output = self.run_sop('submit', '--note=' + note, valid=False)
+        self.assertEqual(output['error']['message'], note)
+        self.assertEqual(json.loads(destination.read_text()), {
+            'state': 'ready', 'action': 'verify', 'public_message': 'Missing build_[REDACTED].json [REDACTED]',
+            'source': 'https://github.com/example/project/blob/' + git('rev-parse', 'HEAD') + '/skill/checks.py#L3'})
+        installed = self.root / 'installed'
+        self.package = Path(shutil.copytree(self.package, installed))
+        records = self.root / '.multica/featssship'
+        records.mkdir(parents=True)
+        (records / 'fixture.json').write_text(json.dumps({'source': str(self.root)}))
+        self.run_sop('submit', '--note', 'CASE-embed-SYNTH', valid=False)
+        report = json.loads(destination.read_text())
+        self.assertEqual(report['public_message'], 'Missing build_[REDACTED].json [REDACTED]')
+        self.assertTrue(report['source'].endswith('/skill/checks.py#L3'))
+        helper = installed / 'checks.py'
+        helper.write_text('# Changed locally\n' + helper.read_text())
+        self.run_sop('submit', '--note', 'other', valid=False)
+        self.assertIsNone(json.loads(destination.read_text())['source'])
+
+    def test_private_failures_stay_in_the_runtime(self):
+        from sop_failure import failure_message
+        from sop_protocol import SOPError
+
+        for error in (ValueError('git status.'), ValueError('Run git status.'),
+                      ValueError('Enable EXP in the installed project configuration before selecting a benchmark.'),
+                      ValueError(subprocess.check_output(['echo', 'Synthetic raw output.'], text=True).strip()),
+                      AssertionError('Setup required.'), RuntimeError('unstructured output'),
+                      SOPError('unauthorized', 'raw log'), subprocess.CalledProcessError(1, 'command')):
+            with self.subTest(error=error):
+                try:
+                    raise error
+                except Exception as raised:
+                    self.assertIsNone(failure_message(raised, {'argv': []}))
+
+    def test_explicit_public_message_is_independent_of_diagnostics(self):
+        from argparse import Namespace
+        from sop_failure import failure_message
+        from sop_protocol import SOPError
+
+        context = {'argv': ['publish', '--tag=private'], 'args': Namespace(tag='private', files=['generated'])}
+        for message in ('File missing', 'File missing.', '指定文件不存在'):
+            error = SOPError('missing', 'raw stdout', 'setup instructions', public_message=message)
+            self.assertEqual(str(error), 'raw stdout')
+            self.assertEqual(failure_message(error, context), message)
+        error = FileNotFoundError(2, 'private stdout', 'private_generated.json')
+        self.assertEqual(failure_message(error, context), str(FileNotFoundError(2, os.strerror(2),
+                                                                             '[REDACTED]_[REDACTED].json')))
+        error = SOPError('invalid', public_message='Invalid private_generated.json')
+        self.assertEqual(failure_message(error, context), 'Invalid [REDACTED]_[REDACTED].json')
+
+    def test_help_does_not_publish_saved_failure(self):
+        self.run_sop()
+        failed = self.run_sop('unknown', valid=False)
+        store = json.loads(self.metadata.read_text())
+        state = self.state()
+        state['questionnaire'] = {'status': 'previous'}
+        store['fixture-issue']['sop.' + self.skill_name()] = json.dumps(state)
+        self.metadata.write_text(json.dumps(store))
+        self.assertEqual(self.run_sop('--help'), failed)
+        self.assertEqual(self.state(), state)
 
     def test_callbacks_use_the_invoking_cli_after_path_changes(self):
         shadow = self.root / 'bin' / 'multica'

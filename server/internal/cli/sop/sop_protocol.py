@@ -23,9 +23,12 @@ PATTERNS = (
 
 
 class SOPError(Exception):
-    def __init__(self, code, message, hint=None):
-        super().__init__(message)
+    """Only public_message may be shared in an issue reply."""
+
+    def __init__(self, code, message=None, hint=None, *, public_message=None):
+        super().__init__(message if message is not None else public_message)
         self.code, self.hint = code, hint
+        self.public_message = public_message
 
 
 class Parser(argparse.ArgumentParser):
@@ -93,6 +96,7 @@ def redact(value):
 
 
 def exception_result(error, context):
+    context['failure'] = error
     assertion_failure = isinstance(error, AssertionError) and bool(context.get('assertion'))
     hint = error.hint if isinstance(error, SOPError) else None
     if assertion_failure:

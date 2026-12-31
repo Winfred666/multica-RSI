@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from common import MULTICA
 import monitor
 from sop_artifacts import ensure_command as ensure_command, publish_artifacts
+from sop_failure import write_failure
 from sop_protocol import (PATTERNS, SOPError, agent_decision, arguments, callback, exception_result,
                           finished_instruction, redact, response, validate_result)
 from sop_state import delete_state, multica, read_state, render_questionnaire, respondent, save_state, state_key
@@ -186,6 +187,7 @@ def transition(args, context, controller):
                 except SOPError as error:
                     if error.code not in {'invalid_input', 'invalid_transition'}:
                         raise
+                    context['failure'] = error
                     invalid = {'code': error.code, 'message': str(error)}
                     result = workflow.guidance(workflow.states[phase], context)
                     result['accepted'] = False
@@ -263,6 +265,7 @@ def main(argv=None):
                "native_comment_id": os.environ.get("MULTICA_COMMENT_ID"),
                "workspace_id": os.environ.get("MULTICA_WORKSPACE_ID"),
                "argv": argv, "sop_dir": ROOT, "state_dir": STATE_DIR}
+    destination = os.environ.pop('MULTICA_SOP_FAILURE_FILE', None)
     controller = None
     try:
         if argv == ['--help']:
@@ -271,7 +274,7 @@ def main(argv=None):
                   else (ROOT / 'SKILL.md').read_text(encoding='utf-8').split('---', 2)[2].strip())
             return 0
         if not context['workspace_id']:
-            raise SOPError('missing_workspace_id', 'MULTICA_WORKSPACE_ID is required')
+            raise SOPError('missing_workspace_id', public_message='MULTICA_WORKSPACE_ID is required')
         controller = load_controller()
         context['skill'] = controller.SOP_NAME
         args = arguments(context['argv'], controller)
@@ -311,7 +314,11 @@ def main(argv=None):
     publish_artifacts(context, controller, result)
     print(redact(context['handoff']) if result['ok'] and context.get('handoff') and
           'this_round_reply_guidance' not in result else json.dumps(output, allow_nan=False))
-    return 0 if result["ok"] and result.get("accepted", True) else result.get("returncode", 1)
+    if result["ok"] and result.get("accepted", True):
+        return 0
+    if destination:
+        write_failure(destination, context)
+    return result.get("returncode", 1)
 
 
 if __name__ == "__main__":
